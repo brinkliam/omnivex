@@ -38,6 +38,13 @@ namespace OMX.Game
             return l;
         }
 
+        /// <summary>Keep a HUD label on one line (ellipsis when it runs out of room) so a longer number never
+        /// wraps it into the bar below.</summary>
+        public static void OneLine(Label l)
+        {
+            l.style.whiteSpace = WhiteSpace.NoWrap; l.style.overflow = Overflow.Hidden; l.style.textOverflow = TextOverflow.Ellipsis;
+        }
+
         public static Button Btn(string text, Action onClick, bool primary = false, float size = 22, float minWidth = 0)
         {
             var b = new Button(() => { Audio?.Play("click", 0.8f, primary ? 1.1f : 1f); onClick?.Invoke(); }) { text = text };

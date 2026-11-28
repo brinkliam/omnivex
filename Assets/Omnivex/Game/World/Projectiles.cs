@@ -163,12 +163,15 @@ namespace OMX.Game
                 else
                 {
                     bool hit = false;
-                    Eco.ForEachNear(p.pos, p.r + 12f, (c, _) =>
+                    // plain loop: no closure allocated per projectile per frame
+                    var live = Eco.Live;
+                    for (int k = live.Count - 1; k >= 0 && !hit; k--)
                     {
-                        if (hit || c.Kind.Brain == Brain.Ally || c.Kind.Brain == Brain.Morsel) return;
-                        var dd = c.Pos - p.pos; dd.y = 0;
-                        if (dd.magnitude < c.Radius + p.r) { hit = true; Eco.Damage(c, p.dmg); }
-                    });
+                        var c = live[k];
+                        if (!c.Alive || c.Digest >= 0 || c.Kind.Brain == Brain.Ally || c.Kind.Brain == Brain.Morsel) continue;
+                        float dx = c.Pos.x - p.pos.x, dz = c.Pos.z - p.pos.z, rr = c.Radius + p.r;
+                        if (dx * dx + dz * dz < rr * rr) { hit = true; Eco.Damage(c, p.dmg); }
+                    }
                     if (!hit && HitBoss != null) hit = HitBoss(p.pos, p.r, p.dmg);
                     if (!hit) hit = Arena.HitStructure(p.pos, p.r, p.kind == Kind.Bolt ? p.dmg * 1.5f : p.dmg * 0.5f, Instigator.Player);
                     if (hit)
@@ -195,7 +198,7 @@ namespace OMX.Game
                 Fx.I.Ring(s.pos, Palette.Hdr(Palette.Warning, 3f), 0.5f, s.radius * 1.4f, 0.5f);
                 Audio?.At("slam", s.pos, 0.8f);
                 if (Player != null && (Player.transform.position - s.pos).magnitude < s.radius + Player.Radius * 0.5f) { Player.TakeDamage(s.dmg, s.pos); Rig?.Shake(0.35f); }
-                Eco.ForEachNear(s.pos, s.radius + 1, (c, d) => { if (c.Kind.Brain != Brain.Morsel && !c.Kind.Military) Eco.Damage(c, 60, false); });
+                Eco.ForEachNear(s.pos, s.radius + 1, (c, d) => { if (c.Kind.Brain != Brain.Morsel && !c.Kind.Military) Eco.Damage(c, 60, false, feeds: false); });
                 Arena.DamageStructures(s.pos, s.radius, s.dmg * 3, Instigator.Enemy);
             }
         }

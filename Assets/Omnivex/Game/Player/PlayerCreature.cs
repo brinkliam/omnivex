@@ -146,14 +146,20 @@ namespace OMX.Game
             if (pull > 0)
             {
                 float range = Radius * (3.5f + s.Lure * 1.2f + s.Gravity * 3.5f) + 2;
-                Eco.ForEachNear(p, range, (c, d) =>
+                // plain loop: this runs every frame, so no per-frame closure
+                var live = Eco.Live; var mouth = MouthPoint; float rangeSq = range * range;
+                for (int k = 0; k < live.Count; k++)
                 {
-                    if (c.Kind.Brain == Brain.Ally || c.Radius >= Radius * c.Kind.EatRatio) return;
-                    var to = (MouthPoint - c.Pos); to.y = 0;
+                    var c = live[k];
+                    if (!c.Alive || c.Digest >= 0 || c.Kind.Brain == Brain.Ally || c.Radius >= Radius * c.Kind.EatRatio) continue;
+                    float sq = (c.Pos - p).sqrMagnitude;
+                    if (sq >= rangeSq) continue;
+                    float d = Mathf.Sqrt(sq);
+                    var to = (mouth - c.Pos); to.y = 0;
                     float str = (1.2f + pull * 1.4f) * (0.5f + Radius * 0.6f) * (1 - d / range + 0.25f);
                     c.Pos += to.normalized * str * dt;
                     if (s.Gravity > 0) c.Pos += Vector3.Cross(Vector3.up, to.normalized) * str * 0.5f * dt;   // spiral in
-                });
+                }
             }
             // volt discharge
             if (s.Volt > 0)
@@ -235,6 +241,8 @@ namespace OMX.Game
         }
 
         public Action<Vector3, float, float> BossHook;     // area damage that should also reach the boss
+        /// <summary>Dev only: biomass gained per source (kind id, "ichor:Dna", "scenery", "ally").</summary>
+        public Action<string, float> DevTally;
         public Func<Vector3, float, Vector3?> BossAim;
 
         void HatchSpawnling(Vector3 at)
@@ -293,6 +301,7 @@ namespace OMX.Game
             float mult = FrenzyTime > 0 ? 1.5f : 1f;
             int before = Genome.PendingEvolutions;
             int unlocked = Genome.Feed(value, c.Dna, mult);
+            DevTally?.Invoke(k.Brain == Brain.Morsel ? "ichor:" + c.Dna : k.Id, value * mult * Genome.Current.Biomass);
             Eco.BeginDigest(c);
             Body.Swallow(Mathf.Clamp(c.Radius / Radius, 0.2f, 0.9f));
             _growPulse = Mathf.Min(1, _growPulse + c.Radius / Radius);
@@ -337,6 +346,7 @@ namespace OMX.Game
         public void Consume(float value, Dna dna, Vector3 at, float bulge)
         {
             int unlocked = Genome.Feed(value, dna, FrenzyTime > 0 ? 1.5f : 1f);
+            DevTally?.Invoke("scenery", value * Genome.Current.Biomass);
             Fx.I.Absorb(at, MouthPoint, Palette.Hdr(Palette.Of(dna), 2.2f), 8, Radius * 0.4f);
             Body.Swallow(bulge);
             _growPulse = Mathf.Min(1, _growPulse + 0.3f);
@@ -357,6 +367,7 @@ namespace OMX.Game
         {
             float value = Genome.ValueOf(victim.Radius) * 0.6f;
             int unlocked = Genome.Feed(value, victim.Dna, FrenzyTime > 0 ? 1.5f : 1f);
+            DevTally?.Invoke("ally", value * Genome.Current.Biomass);
             Fx.I.Absorb(victim.Pos, transform.position, Palette.Hdr(Palette.Accent, 1.5f), 4, victim.Radius);
             OnAte?.Invoke(victim, value);
             if (unlocked > 0) OnEvolutionReady?.Invoke(Genome.PendingEvolutions);

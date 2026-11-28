@@ -22,6 +22,13 @@ namespace OMX.Game
         float _titleT, _titleDur, _flashA;
         Color _flashC;
         bool _photo;
+        VisualElement _topBar, _dash;
+        bool _modalOpen;
+        int _uiShort;
+        float _dashSize = -1; Label _dashLabel;
+        // last values written to HUD labels: only touch the UI when something actually changed
+        int _cTier = -1, _cPending = -1, _cBio = -1, _cNext = -1, _cHp = -1, _cMaxHp = -1, _cArmor = -1, _cStars = -1, _cFrenzy = -1, _cBossKey = -1;
+        string _cZone;
         VisualElement _alertBox;
         readonly VisualElement[] _pips = new VisualElement[5];
         Label _alertText, _zoneText;
@@ -88,8 +95,16 @@ namespace OMX.Game
 
         void BuildHud()
         {
-            // top-left: tier, growth, health, diet
-            var tl = Box(); tl.style.position = Position.Absolute; tl.style.left = 18; tl.style.top = 14; tl.style.width = 300;
+            // Top of the screen = fixed slots inside the safe area, stacked in normal flow so nothing can overlap:
+            //   row 1: stats (left) | buttons with the alert under them (right)
+            //   row 2: the boss bar (only during a fight)
+            //   the toast lane is positioned just below this block each frame (see UpdateToasts)
+            _topBar = Box(); _topBar.style.position = Position.Absolute; _topBar.style.left = 0; _topBar.style.right = 0; _topBar.style.top = 0;
+            _topBar.style.paddingLeft = 14; _topBar.style.paddingRight = 12; _topBar.style.paddingTop = 10; _topBar.pickingMode = PickingMode.Ignore;
+            _hud.Add(_topBar);
+            var hudRow = Box(true); hudRow.style.alignItems = Align.FlexStart; hudRow.style.justifyContent = Justify.SpaceBetween; hudRow.pickingMode = PickingMode.Ignore;
+            _topBar.Add(hudRow);
+            var tl = Box(); tl.style.width = 300; tl.style.maxWidth = Length.Percent(50); tl.style.flexShrink = 1;
             tl.pickingMode = PickingMode.Ignore;
             var row = Box(true); row.style.alignItems = Align.Center; row.pickingMode = PickingMode.Ignore;
             _tier = Text("SPECK", 26, Palette.Ui, true);
@@ -99,9 +114,9 @@ namespace OMX.Game
             row.Add(_tier); row.Add(_pending);
             tl.Add(row);
             var bio = Bar(Palette.Accent, 14, out _bioFill); bio.style.marginTop = 6; tl.Add(bio);
-            _bioText = Text("", 13, Palette.UiDim); tl.Add(_bioText);
+            _bioText = Text("", 16, Palette.UiDim); OneLine(_bioText); tl.Add(_bioText);
             var hp = Bar(Palette.Hex(0xFF5A7A), 10, out _hpFill); hp.style.marginTop = 6; tl.Add(hp);
-            _hpText = Text("", 13, Palette.UiDim); tl.Add(_hpText);
+            _hpText = Text("", 16, Palette.UiDim); OneLine(_hpText); tl.Add(_hpText);
             _dna = Box(true); _dna.style.height = 8; _dna.style.marginTop = 6; Radius(_dna, 4); _dna.style.overflow = Overflow.Hidden;
             _dna.pickingMode = PickingMode.Ignore;
             for (int i = 0; i < 7; i++) { var seg = Box(); seg.style.backgroundColor = Palette.Of((Dna)i); seg.style.flexGrow = 0; seg.pickingMode = PickingMode.Ignore; _dna.Add(seg); }
@@ -111,26 +126,28 @@ namespace OMX.Game
             _frenzyChip = Chip("FRENZY", Palette.Of(Dna.Flesh)); chips.Add(_frenzyChip);
             _frenzyText = _frenzyChip.Q<Label>();
             tl.Add(chips);
-            _hud.Add(tl);
+            hudRow.Add(tl);
 
-            // top-right: pause + photo
-            var tr = Box(true); tr.style.position = Position.Absolute; tr.style.right = 14; tr.style.top = 10;
+            // right column: photo + pause, and the town alert underneath with its own space
+            var right = Box(); right.style.alignItems = Align.FlexEnd; right.style.flexShrink = 0; right.style.marginLeft = 10; right.pickingMode = PickingMode.Ignore;
+            var tr = Box(true);
             tr.Add(Btn("PHOTO", () => TogglePhoto(true), false, 16));
             tr.Add(Btn("II", () => Run.Pause(), false, 18));
-            _hud.Add(tr);
+            right.Add(tr);
+            hudRow.Add(right);
 
-            // boss bar
-            _bossBox = Box(); _bossBox.style.position = Position.Absolute; _bossBox.style.top = 74; _bossBox.style.left = Length.Percent(20); _bossBox.style.right = Length.Percent(20);
+            // boss bar: its own row under the HUD, full width
+            _bossBox = Box(); _bossBox.style.marginTop = 8; _bossBox.style.marginLeft = Length.Percent(4); _bossBox.style.marginRight = Length.Percent(4);
             _bossBox.style.alignItems = Align.Stretch; _bossBox.pickingMode = PickingMode.Ignore;
-            _bossName = Text("", 20, Palette.Hex(0xFF9AE0), true, TextAnchor.MiddleCenter);
+            _bossName = Text("", 18, Palette.Hex(0xFF9AE0), true, TextAnchor.MiddleCenter);
             _bossBox.Add(_bossName);
             var bb = Bar(Palette.Hex(0xFF6AD5), 14, out _bossFill); _bossBox.Add(bb);
-            _hud.Add(_bossBox);
+            _topBar.Add(_bossBox);
 
-            _alertBox = Box(); _alertBox.style.position = Position.Absolute; _alertBox.style.right = 16; _alertBox.style.top = 70;
+            _alertBox = Box(); _alertBox.style.marginTop = 8; _alertBox.style.marginRight = 4;
             _alertBox.style.alignItems = Align.FlexEnd; _alertBox.pickingMode = PickingMode.Ignore;
             var pipRow = Box(true); pipRow.style.alignItems = Align.Center; pipRow.pickingMode = PickingMode.Ignore;
-            _alertText = Text("ALERT", 15, Palette.Danger, true); _alertText.style.marginRight = 8;
+            _alertText = Text("ALERT", 16, Palette.Danger, true); _alertText.style.marginRight = 10;
             pipRow.Add(_alertText);
             for (int i = 0; i < 5; i++)
             {
@@ -139,19 +156,20 @@ namespace OMX.Game
                 _pips[i] = pip; pipRow.Add(pip);
             }
             _alertBox.Add(pipRow);
-            _zoneText = Text("", 13, Palette.UiDim, false, TextAnchor.MiddleRight);
+            _zoneText = Text("", 15, Palette.UiDim, false, TextAnchor.MiddleRight);
+            _zoneText.style.marginTop = 2; OneLine(_zoneText); _zoneText.style.maxWidth = 220;
             _alertBox.Add(_zoneText);
-            _hud.Add(_alertBox);
+            right.Add(_alertBox);
 
             // bottom-right dash button with cooldown fill
-            var dash = Box(); dash.style.position = Position.Absolute; dash.style.right = 26; dash.style.bottom = 26;
+            var dash = Box(); _dash = dash; dash.style.position = Position.Absolute; dash.style.right = 26; dash.style.bottom = 26;
             dash.style.width = 112; dash.style.height = 112; Radius(dash, 56); dash.style.overflow = Overflow.Hidden;
             dash.style.backgroundColor = new Color(0.04f, 0.16f, 0.18f, 0.75f); Border(dash, Palette.Accent, 2);
             dash.style.justifyContent = Justify.Center; dash.style.alignItems = Align.Center;
             _dashFill = Box(); _dashFill.style.position = Position.Absolute; _dashFill.style.left = 0; _dashFill.style.right = 0; _dashFill.style.bottom = 0;
             _dashFill.style.backgroundColor = new Color(Palette.Accent.r, Palette.Accent.g, Palette.Accent.b, 0.35f); _dashFill.pickingMode = PickingMode.Ignore;
             dash.Add(_dashFill);
-            dash.Add(Text("DASH", 20, Palette.Ui, true, TextAnchor.MiddleCenter));
+            _dashLabel = Text("DASH", 20, Palette.Ui, true, TextAnchor.MiddleCenter); OneLine(_dashLabel); dash.Add(_dashLabel);
             dash.RegisterCallback<PointerDownEvent>(e => { InputRouter.I.RequestDash(); e.StopPropagation(); });
             _hud.Add(dash);
 
@@ -185,8 +203,10 @@ namespace OMX.Game
         {
             if (_root == null) return;
             float dt = Time.unscaledDeltaTime;
-            // portrait vs landscape: keep the short side at 720 units
+            // scale by real screen size: phones get a compact canvas, tablets scale with their size (DeviceInfo.UiShortSide)
             _ps.match = Screen.width >= Screen.height ? 1 : 0;
+            int ui = DeviceInfo.UiShortSide;
+            if (ui != _uiShort) { _uiShort = ui; _ps.referenceResolution = new Vector2Int(ui, ui); }
             var sa = Screen.safeArea;
             float k = _root.layout.height > 0 ? _root.layout.height / Screen.height : 1;
             _safe.style.left = sa.xMin * k; _safe.style.right = (Screen.width - sa.xMax) * k;
@@ -209,38 +229,65 @@ namespace OMX.Game
 
             if (_hud.style.display == DisplayStyle.None || Player.Genome == null) return;
             var g = Player.Genome;
-            _tier.text = Genome.TierNames[g.Tier].ToUpperInvariant();
+            if (g.Tier != _cTier) { _cTier = g.Tier; _tier.text = Genome.TierNames[g.Tier].ToUpperInvariant(); }
             float prev = g.PrevThreshold, next = g.NextThreshold;
             _bioFill.style.width = Length.Percent(Mathf.Clamp01((g.BiomassTotal - prev) / Mathf.Max(0.01f, next - prev)) * 100);
-            _bioText.text = g.BiomassTotal < 10 ? $"Biomass {g.BiomassTotal:0.0}  ·  next evolution {next:0}" : $"Biomass {g.BiomassTotal:0}  ·  next evolution {next:0}";
-            _pending.text = g.PendingEvolutions > 0 ? "EVOLVE x" + g.PendingEvolutions : "";
-            _pending.style.display = g.PendingEvolutions > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+            int bioKey = g.BiomassTotal < 10 ? Mathf.RoundToInt(g.BiomassTotal * 10) : 100000 + Mathf.RoundToInt(g.BiomassTotal);
+            if (bioKey != _cBio || (int)next != _cNext)
+            {
+                _cBio = bioKey; _cNext = (int)next;
+                _bioText.text = g.BiomassTotal < 10 ? $"Biomass {g.BiomassTotal:0.0}  ·  next {next:0}" : $"Biomass {g.BiomassTotal:0}  ·  next {next:0}";
+            }
+            if (g.PendingEvolutions != _cPending)
+            {
+                _cPending = g.PendingEvolutions;
+                _pending.text = g.PendingEvolutions > 0 ? "EVOLVE x" + g.PendingEvolutions : "";
+                _pending.style.display = g.PendingEvolutions > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+            }
             _hpFill.style.width = Length.Percent(Mathf.Clamp01(Player.Health / Player.MaxHealth) * 100);
-            _hpText.text = $"{Mathf.CeilToInt(Player.Health)} / {Mathf.CeilToInt(Player.MaxHealth)}" + (g.Current.Armor > 0.01f ? $"  ·  armour {g.Current.Armor * 100:0}%" : "");
+            int hpNow = Mathf.CeilToInt(Player.Health), hpMax = Mathf.CeilToInt(Player.MaxHealth), armor = Mathf.RoundToInt(g.Current.Armor * 100);
+            if (hpNow != _cHp || hpMax != _cMaxHp || armor != _cArmor)
+            {
+                _cHp = hpNow; _cMaxHp = hpMax; _cArmor = armor;
+                _hpText.text = $"{hpNow} / {hpMax}" + (armor > 0 ? $"  ·  armour {armor}%" : "");
+            }
             float sum = 0; foreach (var a in g.Affinity) sum += a;
             for (int i = 0; i < 7; i++) _dna[i].style.flexGrow = sum > 0 ? g.Affinity[i] / sum : 0;
             _hiddenChip.style.display = Player.Hidden ? DisplayStyle.Flex : DisplayStyle.None;
             _frenzyChip.style.display = Player.FrenzyTime > 0 ? DisplayStyle.Flex : DisplayStyle.None;
-            if (Player.FrenzyTime > 0) _frenzyText.text = $"FRENZY {Player.FrenzyTime:0}s";
+            int frenzy = Mathf.CeilToInt(Player.FrenzyTime);
+            if (Player.FrenzyTime > 0 && frenzy != _cFrenzy) { _cFrenzy = frenzy; _frenzyText.text = $"FRENZY {frenzy}s"; }
             _dashFill.style.height = Length.Percent(Player.DashCooldown01 * 100);
 
             var boss = Run.ActiveBoss;
             _bossBox.style.display = boss.Active ? DisplayStyle.Flex : DisplayStyle.None;
             if (boss.Active)
             {
-                _bossName.text = boss.Title + (boss.Exposed ? "  -  WEAK POINT OPEN: BITE!" : boss.Phase == 2 ? "  -  ENRAGED" : "");
-                _bossName.style.color = boss.Exposed ? Palette.Accent : Palette.Hex(0xFF9AE0);
+                int key = (boss.Exposed ? 2 : 0) + (boss.Phase == 2 ? 1 : 0) + (boss is Bastion ? 10 : 0);
+                if (key != _cBossKey)
+                {
+                    _cBossKey = key;
+                    _bossName.text = boss.Title + (boss.Exposed ? "  -  WEAK POINT OPEN: BITE!" : boss.Phase == 2 ? "  -  ENRAGED" : "");
+                    _bossName.style.color = boss.Exposed ? Palette.Accent : Palette.Hex(0xFF9AE0);
+                }
                 _bossFill.style.width = Length.Percent(boss.Hp / boss.MaxHp * 100);
             }
+            else _cBossKey = -1;
             // town: alert pips and the district name
             bool town = Run.Stage == 2;
             _alertBox.style.display = town ? DisplayStyle.Flex : DisplayStyle.None;
             if (town)
             {
                 int stars = Run.Military.Stars;
-                for (int i = 0; i < 5; i++) _pips[i].style.backgroundColor = i < stars ? Palette.Danger : new Color(1, 1, 1, 0.15f);
-                _alertText.text = stars == 0 ? "UNNOTICED" : Run.Military.Quiet > 10 ? "COOLING" : "ALERT";
-                _zoneText.text = Run.Town.ZoneName(Player.transform.position).ToUpperInvariant();
+                int starKey = stars * 3 + (stars == 0 ? 0 : Run.Military.Quiet > 10 ? 1 : 2);
+                if (starKey != _cStars)
+                {
+                    _cStars = starKey;
+                    for (int i = 0; i < 5; i++) _pips[i].style.backgroundColor = i < stars ? Palette.Danger : new Color(1, 1, 1, 0.15f);
+                    _alertText.text = stars == 0 ? "UNNOTICED" : Run.Military.Quiet > 10 ? "COOLING" : "ALERT";
+                }
+                var zone = Run.Town.ZoneName(Player.transform.position);
+                if (!ReferenceEquals(zone, _cZone)) { _cZone = zone; _zoneText.text = zone.ToUpperInvariant(); }
             }
 
             // joystick
@@ -250,6 +297,9 @@ namespace OMX.Game
                 bool active = ir.StickActive;
                 float pk = _root.layout.height > 0 ? _root.layout.height / Screen.height : 1;
                 float rad = ir.StickRadius * pk, knob = rad * 0.42f;
+                // DASH matches the stick's physical size (a little smaller), so neither dwarfs the other
+                float dashSize = Mathf.Round(rad * 1.7f);
+                if (Mathf.Abs(dashSize - _dashSize) > 0.5f) { _dashSize = dashSize; _dash.style.width = dashSize; _dash.style.height = dashSize; Radius(_dash, dashSize / 2); _dashLabel.style.fontSize = Mathf.Clamp(dashSize * 0.22f, 13, 26); }
                 var o = ToPanel(active ? ir.StickOrigin : ir.FixedCenter);
                 // the knob follows the finger, travelling up to three quarters of the ring so it always stays visible inside it
                 var kp = active ? ToPanel(ir.StickOrigin + Vector2.ClampMagnitude(ir.StickPos - ir.StickOrigin, ir.StickRadius * 0.75f)) : o;
@@ -297,6 +347,9 @@ namespace OMX.Game
         public void BigTitle(string title, string sub, float duration)
         {
             _bigTitle.text = title; _bigSub.text = sub;
+            // fit long banners ("STAGE 2 - HARROWGATE") on a narrow phone instead of wrapping mid-word
+            float w = _safe.layout.width; int len = Mathf.Max(1, title?.Length ?? 1);
+            _bigTitle.style.fontSize = float.IsNaN(w) || w <= 0 ? 64 : Mathf.Clamp(w * 0.92f / (len * 0.66f), 30, 64);
             _titleT = 0; _titleDur = duration;
         }
 
@@ -318,7 +371,16 @@ namespace OMX.Game
         sealed class ToastItem { public VisualElement el; public float t; }
         readonly List<ToastItem> _toastList = new List<ToastItem>();
 
+        sealed class PendingToast { public string title, sub; public Color c; }
+        readonly Queue<PendingToast> _toastQueue = new Queue<PendingToast>();
+
+        /// <summary>Queue a toast. At most two show at once, in their own lane; they wait while a modal is open.</summary>
         public void Toast(string title, string sub, Color c)
+        {
+            if (_toastQueue.Count < 6) _toastQueue.Enqueue(new PendingToast { title = title, sub = sub, c = c });
+        }
+
+        void ShowToast(string title, string sub, Color c)
         {
             var p = Box(); p.pickingMode = PickingMode.Ignore;
             p.style.backgroundColor = Palette.UiPanel; Radius(p, 14); Border(p, c, 2);
@@ -328,12 +390,23 @@ namespace OMX.Game
             if (!string.IsNullOrEmpty(sub)) p.Add(Text(sub, 15, Palette.UiDim, false, TextAnchor.MiddleCenter));
             _toasts.Add(p);
             _toastList.Add(new ToastItem { el = p });
-            if (_toastList.Count > 3) { _toastList[0].el.RemoveFromHierarchy(); _toastList.RemoveAt(0); }
         }
 
         void UpdateToasts(float dt)
         {
             if (_bigTitle.style.color != Palette.Ui && _titleDur <= 0) _bigTitle.style.color = Palette.Ui;
+            // modals (Evolve, Pause, Results...) own the screen: hold toasts and banners until they close
+            // a big centre title (boss intro, stage banner) also holds them, so they never print over its text
+            bool hold = _modalOpen || _titleDur > 0;
+            var laneDisplay = hold ? DisplayStyle.None : DisplayStyle.Flex;
+            if (_toasts.style.display != laneDisplay) _toasts.style.display = laneDisplay;
+            _titles.style.visibility = _modalOpen ? Visibility.Hidden : Visibility.Visible;
+            if (hold) return;
+            // the lane sits just below the HUD row and boss bar (or near the top when the HUD is hidden)
+            float laneTop = _hud.style.display == DisplayStyle.Flex && _topBar.layout.height > 0 ? _topBar.layout.height + 8 : 16;
+            if (Mathf.Abs(_toasts.resolvedStyle.top - laneTop) > 0.5f) _toasts.style.top = laneTop;
+            int maxToasts = Screen.height * DeviceInfo.CssPerScreenPx < 500 ? 1 : 2;   // one at a time on a short landscape phone
+            while (_toastList.Count < maxToasts && _toastQueue.Count > 0) { var q = _toastQueue.Dequeue(); ShowToast(q.title, q.sub, q.c); }
             for (int i = _toastList.Count - 1; i >= 0; i--)
             {
                 var t = _toastList[i];

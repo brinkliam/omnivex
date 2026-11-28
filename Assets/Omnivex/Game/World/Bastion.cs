@@ -42,7 +42,9 @@ namespace OMX.Game
             var box = MeshKit.Box(Color.white, new Color(0.55f, 0.55f, 0.6f));
             var sphere = MeshKit.Blob(20, 14, Color.white, new Color(0.6f, 0.6f, 0.6f));
             _armor = Mats.BioUnique("bastion_armor", Palette.Hdr(Palette.Hex(0x9FB6FF), 0.4f), 0.5f, Palette.Hdr(Palette.Warning, 2f), 0.15f, 0);
-            _armor.SetColor("_BaseColor", Palette.Hex(0x4A5238)); _armor.SetFloat("_Gloss", 0.6f); _armor.SetFloat("_VeinScale", 1.4f);
+            // lighter hull, hot glowing seams and a strong rim so it reads against the dusk fog at any size
+            _armor.SetColor("_BaseColor", Palette.Hex(0x7A8458)); _armor.SetFloat("_Gloss", 0.6f); _armor.SetFloat("_VeinScale", 1.4f);
+            _armor.SetColor("_RimColor", Palette.Hdr(Palette.Warning, 1.2f)); _armor.SetFloat("_Rim", 0.9f);
             _core = Mats.BioUnique("bastion_core", Palette.Hdr(Palette.Warning, 2f), 2f, Palette.Hdr(Palette.Warning, 4f), 1f, 0.05f);
             _core.SetColor("_BaseColor", Palette.Hex(0x3A1A0A));
 
@@ -88,7 +90,11 @@ namespace OMX.Game
         {
             Radius = Mathf.Max(9f, playerRadius * 2.8f);
             MaxHp = 2600; Hp = MaxHp;
-            _pos = Town.BaseCenter; _pos.y = 0;
+            // march in from the direction of Fort Harrow, but start close enough to be on screen within seconds
+            var pp = Player.transform.position;
+            var toBase = Town.BaseCenter - pp; toBase.y = 0;
+            var dir = toBase.sqrMagnitude > 1 ? toBase.normalized : Vector3.forward;
+            _pos = Town.Clamp(pp + dir * (26 + Radius * 1.6f), Radius); _pos.y = 0;
             var to = Player.transform.position - _pos; _heading = Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg;
             transform.localScale = Vector3.one * Radius;
             _armor.SetFloat("_Dissolve", 0); _core.SetFloat("_Dissolve", 0);
@@ -204,7 +210,7 @@ namespace OMX.Game
                     break;
                 }
                 case S.Drones:
-                    for (int i = 0; i < 3; i++) { var c = Eco.Spawn(Kinds.Drone, _pos + Vector3.up * 3 + UnityEngine.Random.insideUnitSphere * Radius, Kinds.Drone.Size); c.Cooldown = 2 + i; }
+                    for (int i = 0; i < 3; i++) { var c = Eco.Spawn(Kinds.Drone, _pos + Vector3.up * 3 + UnityEngine.Random.insideUnitSphere * Radius, Kinds.Drone.Size); c.Cooldown = 2 + i; c.Summoned = true; }
                     Audio?.Play("zap", 0.8f, 0.7f);
                     Go(S.Idle);
                     break;
@@ -257,7 +263,7 @@ namespace OMX.Game
             _plateR.localPosition = Vector3.Lerp(_plateR.localPosition, new Vector3(0.16f + open * 0.32f, 1.1f, -0.92f), dt * 6);
             _core.SetColor("_EmissionColor", Palette.Hdr(Palette.Warning, 0.4f + open * (2f + Mathf.Sin(_t * 12))));
             _armor.SetFloat("_Flash", _flash);
-            _armor.SetFloat("_VeinAmount", 0.15f + (Phase == 2 ? 0.5f : 0));
+            _armor.SetFloat("_VeinAmount", 0.45f + (Phase == 2 ? 0.4f : 0));
 
             if (_state != S.Intro && _state != S.Dying) Contact(pp, dist);
         }

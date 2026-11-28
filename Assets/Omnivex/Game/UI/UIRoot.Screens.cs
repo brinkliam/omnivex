@@ -9,7 +9,15 @@ namespace OMX.Game
 {
     public sealed partial class UIRoot
     {
-        void ClearScreens() { _screens.Clear(); _screens.pickingMode = PickingMode.Ignore; }
+        void ClearScreens()
+        {
+            _screens.Clear();
+            _screens.pickingMode = PickingMode.Ignore;
+            _modalOpen = false;
+            // drop any focus/capture left by the closed screen so the next one (or the HUD) always gets input
+            UnityEngine.EventSystems.EventSystem.current?.SetSelectedGameObject(null);
+            _root.panel?.focusController?.focusedElement?.Blur();
+        }
 
         VisualElement Modal(float dim = 0.6f)
         {
@@ -17,6 +25,7 @@ namespace OMX.Game
             var bg = Centered();
             bg.style.backgroundColor = new Color(Palette.Abyss.r, Palette.Abyss.g, Palette.Abyss.b, dim);
             _screens.Add(bg);
+            _modalOpen = true;
             return bg;
         }
 
@@ -30,15 +39,20 @@ namespace OMX.Game
             if (!s.settings.consentAsked) { ShowConsent(); return; }
 
             var root = Box(); Fill(root); root.style.justifyContent = Justify.SpaceBetween; root.style.alignItems = Align.Center;
-            root.style.paddingTop = 40; root.style.paddingBottom = 30;
+            // bottom padding keeps the HTML fullscreen button (bottom centre) clear of the last button row
+            // short landscape phones (~390 CSS px tall) get a compact layout so everything fits without squashing
+            // (also landscape tablets, whose larger UI scale leaves under ~680 units of height)
+            bool shortScreen = Screen.height * DeviceInfo.CssPerScreenPx < 500 || (Screen.width > Screen.height && DeviceInfo.UiShortSide < 680);
+            root.style.paddingTop = shortScreen ? 10 : 40; root.style.paddingBottom = shortScreen ? 58 : 96;
             _screens.Add(root);
 
-            var top = Box(); top.style.alignItems = Align.Center;
-            var title = Text("OMNIVEX", 96, Palette.Accent, true, TextAnchor.MiddleCenter);
-            title.style.letterSpacing = 14;
+            var top = Box(); top.style.alignItems = Align.Center; top.style.flexShrink = 0;
+            bool phone = DeviceInfo.IsPhone;   // a 96-pt title wraps on a ~390-px-wide phone
+            var title = Text("OMNIVEX", shortScreen ? (phone ? 52 : 72) : phone ? 66 : 96, Palette.Accent, true, TextAnchor.MiddleCenter);
+            title.style.letterSpacing = phone ? 8 : 14;
             top.Add(title);
-            top.Add(Text("Start as nothing.", 24, Palette.Ui, false, TextAnchor.MiddleCenter));
-            var stats = Box(true); stats.style.marginTop = 14; stats.style.justifyContent = Justify.Center; stats.style.flexWrap = Wrap.Wrap;
+            top.Add(Text("Start as nothing.", shortScreen ? 18 : 24, Palette.Ui, false, TextAnchor.MiddleCenter));
+            var stats = Box(true); stats.style.marginTop = shortScreen ? 6 : 14; stats.style.flexShrink = 0; stats.style.justifyContent = Justify.Center; stats.style.flexWrap = Wrap.Wrap;
             stats.Add(Chip($"ESSENCE {s.essence}", Palette.Hex(0xFFE04A), 16));
             stats.Add(Spacer(8));
             stats.Add(Chip($"BEST BIOMASS {s.bestBiomass:0}", Palette.Accent, 16));
@@ -47,7 +61,7 @@ namespace OMX.Game
             top.Add(stats);
             root.Add(top);
 
-            var bottom = Box(); bottom.style.alignItems = Align.Center;
+            var bottom = Box(); bottom.style.alignItems = Align.Center; bottom.style.flexShrink = 0;
             if (Daily.Claimable(s, DateTime.UtcNow))
             {
                 var gift = Panel(14); gift.style.alignItems = Align.Center; gift.style.marginBottom = 10;
@@ -65,7 +79,7 @@ namespace OMX.Game
                 bottom.Add(gift);
             }
             var hatch = Btn("HATCH", () => Run.StartRun(), true, 34, 280);
-            hatch.style.paddingTop = 18; hatch.style.paddingBottom = 18;
+            hatch.style.paddingTop = shortScreen ? 8 : 18; hatch.style.paddingBottom = shortScreen ? 8 : 18;
             bottom.Add(hatch);
             var frenzy = Btn("HATCH WITH FEEDING FRENZY (AD)", () =>
             {
@@ -255,7 +269,8 @@ namespace OMX.Game
         {
             _hud.style.display = DisplayStyle.None;
             var bg = Modal(0.6f);
-            var p = Panel(26); p.style.alignItems = Align.Center; p.style.minWidth = 340;
+            var p = Panel(26); p.style.alignItems = Align.Center; p.style.minWidth = 300;
+            p.style.width = Length.Percent(92); p.style.maxWidth = 600;   // never edge to edge on desktop or tablet landscape
             p.Add(Text("PAUSED", 34, Palette.Accent, true, TextAnchor.MiddleCenter));
             var g = Player.Genome;
             p.Add(Text(g.BuildTitle, 18, Palette.Ui, false, TextAnchor.MiddleCenter));

@@ -39,7 +39,7 @@ namespace OMX.Game
             c.Pos = Arena.Resolve(pos, radius); c.Pos.y = Arena.HeightAt(c.Pos.x, c.Pos.z) + radius * 0.9f;
             c.Vel = Vector3.zero; c.Heading = _rng.Range(0, 360f); c.Wander = _rng.Range(0, 100f);
             c.T = _rng.Range(0, 10f); c.Cooldown = _rng.Range(0.5f, 2f); c.State = 0; c.StateTimer = 0; c.Flash = 0;
-            c.Alive = true; c.Digest = -1; c.Dna = k.Dna; c.Value = k.Value; c.Stun = 0; c.Life = k.Brain == Brain.Ally ? 45f : k.Brain == Brain.Morsel ? 30f : -1; c.Elite = false;
+            c.Alive = true; c.Digest = -1; c.Dna = k.Dna; c.Value = k.Value; c.Stun = 0; c.Life = k.Brain == Brain.Ally ? 45f : k.Brain == Brain.Morsel ? 30f : -1; c.Elite = false; c.Summoned = false;
             c.Age = 0;
             c.Root.position = c.Pos; c.Root.localScale = Vector3.zero;
             if (c.Segments != null) for (int i = 0; i < c.Segments.Length; i++) { c.Segments[i].position = c.Pos; c.Segments[i].localScale = Vector3.one * (0.75f - i * 0.08f); }
@@ -201,15 +201,17 @@ namespace OMX.Game
 
         // ------------------------------------------------------------------ damage
 
-        public void Damage(Critter c, float amount, bool byPlayer = true)
+        /// <param name="feeds">false for enemy fire (Bastion/artillery strikes): the victim leaves no ichor, so the
+        /// player can't grow by standing still while the town is shelled.</param>
+        public void Damage(Critter c, float amount, bool byPlayer = true, bool feeds = true)
         {
             if (!c.Alive || c.Digest >= 0 || c.Kind.Brain == Brain.Morsel) return;
             c.Hp -= amount; c.Flash = 1;
             if (c.Hp > 0) return;
-            Kill(c, byPlayer);
+            Kill(c, byPlayer, feeds);
         }
 
-        public void Kill(Critter c, bool byPlayer)
+        public void Kill(Critter c, bool byPlayer, bool feeds = true)
         {
             if (!c.Alive) return;
             var col = Palette.Of(c.Dna);
@@ -217,7 +219,7 @@ namespace OMX.Game
             Fx.I.Burst(c.Pos, col, 8, 2 + c.Radius, c.Radius * 0.7f, 1.1f, true);
             float total = (c.Value > 0 ? c.Value : Genome.ValueOf(c.Radius)) * 0.85f;
             int n = Mathf.Clamp(Mathf.RoundToInt(c.Radius / Mathf.Max(0.1f, Player.Radius) * 3), 1, 7);
-            if (c.Kind.Brain != Brain.Ally)
+            if (c.Kind.Brain != Brain.Ally && !c.Summoned && (byPlayer || feeds))
                 for (int i = 0; i < n; i++) SpawnMorsel(c.Pos + UnityEngine.Random.insideUnitSphere * c.Radius * 0.5f, total / n, c.Dna);
             if (byPlayer) OnKilled?.Invoke(c);
             Recycle(c);

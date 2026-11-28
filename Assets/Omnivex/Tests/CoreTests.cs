@@ -459,6 +459,97 @@ namespace OMX.Tests
         }
     }
 
+    public class EvolvePacingTests
+    {
+        [Test] public void NoTwoEvolveScreensWithinTwentySecondsOfPlay()
+        {
+            var p = new EvolutionPacer();
+            Assert.IsTrue(p.CanOpen(1, false, false, false), "the first one may open at once");
+            p.Opened();
+            int opened = 1; double last = 0;
+            for (int f = 0; f < 60 * 120; f++)   // two minutes at 60 fps with an evolution always pending
+            {
+                p.Advance(1.0 / 60);
+                if (p.CanOpen(3, false, false, false))
+                {
+                    Assert.GreaterOrEqual(p.PlayTime - last, 20 - 1e-6);
+                    last = p.PlayTime; p.Opened(); opened++;
+                }
+            }
+            Assert.LessOrEqual(opened, 7);
+        }
+
+        [Test] public void BossIntroAndFightHoldEvolvesAndTheBarSettles()
+        {
+            var p = new EvolutionPacer();
+            p.Advance(100);
+            Assert.IsFalse(p.CanOpen(2, true, true, false), "never during the intro");
+            Assert.IsFalse(p.CanOpen(2, false, true, false), "never while the boss is up");
+            Assert.IsFalse(p.CanOpen(2, false, true, true), "not even the gift interrupts a fight");
+            p.BossBarShown();
+            Assert.IsFalse(p.CanOpen(2, false, false, false), "the boss bar gets a moment to settle");
+            p.Advance(6.1);
+            Assert.IsTrue(p.CanOpen(2, false, false, false));
+        }
+
+        [Test] public void GiftSkipsTheGapAndHoldRestartsIt()
+        {
+            var p = new EvolutionPacer();
+            p.Opened(); p.Advance(2);
+            Assert.IsFalse(p.CanOpen(1, false, false, false));
+            Assert.IsTrue(p.CanOpen(1, false, false, true), "a boss gift ends the stage, so it may skip the gap");
+            p.Advance(30); p.Hold();
+            Assert.IsFalse(p.CanOpen(1, false, false, false), "dev jumps restart the gap");
+        }
+
+        [Test] public void DevJumpsQueueNothingIncludingSkippedThresholds()
+        {
+            var g = new Genome();
+            g.GrowSilently(Genome.TierThreshold(5), new Rng(1));      // F9
+            g.Flags.Add("stage2");
+            g.GrowSilently(Genome.TierThreshold(8), new Rng(2));      // F8
+            Assert.AreEqual(0, g.PendingEvolutions);
+            int crossed = g.ThresholdsCrossed;
+            g.Feed(1f, Dna.Flesh);                                     // a snack right after the jump
+            Assert.AreEqual(0, g.PendingEvolutions, "thresholds jumped past are spent, not re-queued");
+            Assert.AreEqual(crossed, g.ThresholdsCrossed);
+        }
+    }
+
+    public class TownCreditTests
+    {
+        [Test] public void BastionOnlyCollapsesCountForNothing()
+        {
+            int toppled = 0; float alert = 0;
+            for (int i = 0; i < 20; i++)
+            {
+                var b = new StructureCredit(300);
+                bool collapsed = false;
+                while (!collapsed) collapsed = b.Damage(120, Instigator.Enemy);   // laser, stomp, walking through
+                if (b.CreditPlayer) toppled++;
+                alert += TownRules.CollapseNoise(b.CreditPlayer, false, 20);
+            }
+            Assert.AreEqual(0, toppled);
+            Assert.AreEqual(0, alert);
+            Assert.AreEqual(TownRules.StageTwoBonus(0, false), TownRules.StageTwoBonus(toppled, false), "no Essence from them either");
+        }
+
+        [Test] public void FinishingOffABuildingTheBastionWreckedIsNotCredited()
+        {
+            var b = new StructureCredit(300);
+            b.Damage(280, Instigator.Enemy);
+            Assert.IsTrue(b.Damage(50, Instigator.Player));
+            Assert.IsFalse(b.CreditPlayer, "a last nibble on a ruin isn't the player's demolition");
+            var mine = new StructureCredit(300);
+            mine.Damage(100, Instigator.Enemy);
+            mine.Damage(250, Instigator.Player);
+            Assert.IsTrue(mine.CreditPlayer);
+            Assert.Greater(TownRules.CollapseNoise(true, false, 20), 0);
+            Assert.IsTrue(TownRules.TreeSpills(Instigator.Player));
+            Assert.IsFalse(TownRules.TreeSpills(Instigator.Enemy), "trees the Bastion tramples drop no food");
+        }
+    }
+
     public class PurchaseTests
     {
         [Test] public void UnvalidatedOrTestReceiptsInProductionAreRejected()

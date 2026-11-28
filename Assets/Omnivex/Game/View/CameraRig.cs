@@ -36,6 +36,11 @@ namespace OMX.Game
 
         /// <summary>Stage zoom (the town is framed wider) times a portrait correction so tablets held upright see as much as wide screens.</summary>
         public float ZoomScale = 1f;
+        /// <summary>A second subject to keep in frame (the boss during its fight). The camera eases toward the pair and pulls back to fit both.</summary>
+        public Vector3? FrameAlso;
+        public float FrameAlsoRadius;
+        float _frameW, _frameDist, _frameDistVel;
+        Vector3 _frameFocus;
         float AspectFactor => Cam == null ? 1f : Mathf.Clamp(1.35f / Mathf.Max(0.3f, Cam.aspect), 1f, 1.8f);
         float DesiredDistance() => (7.5f + SubjectRadius * 10.5f + SightBonus * 4f) * ZoomScale * AspectFactor;
 
@@ -67,8 +72,26 @@ namespace OMX.Game
             _cinWeight = Mathf.MoveTowards(_cinWeight, _cinTarget, dt * 1.4f);
             float cw = Mathf.SmoothStep(0, 1, _cinWeight);
 
-            var focus = Vector3.Lerp(_focus, _cinFocus, cw);
-            float dist = Mathf.Lerp(_dist, _cinDist, cw) * (1 - _punch);
+            // frame the player and the boss together
+            _frameW = Mathf.MoveTowards(_frameW, FrameAlso.HasValue ? 1 : 0, dt * 0.8f);
+            var baseFocus = _focus; float baseDist = _dist;
+            if (FrameAlso.HasValue)
+            {
+                var sep = FrameAlso.Value - _focus; sep.y = 0;
+                float halfV = Cam.fieldOfView * 0.5f * Mathf.Deg2Rad;
+                float half = Mathf.Min(halfV, Mathf.Atan(Mathf.Tan(halfV) * Cam.aspect));
+                float need = (sep.magnitude * 0.62f + FrameAlsoRadius * 1.5f + SubjectRadius * 2f) / Mathf.Tan(half);
+                _frameFocus = _focus + sep * 0.42f;
+                _frameDist = Mathf.SmoothDamp(_frameDist < 1 ? _dist : _frameDist, Mathf.Max(_dist, need), ref _frameDistVel, 0.5f, Mathf.Infinity, dt);
+            }
+            if (_frameW > 0)
+            {
+                float fw = Mathf.SmoothStep(0, 1, _frameW);
+                baseFocus = Vector3.Lerp(_focus, _frameFocus, fw);
+                baseDist = Mathf.Lerp(_dist, Mathf.Max(_dist, _frameDist), fw);
+            }
+            var focus = Vector3.Lerp(baseFocus, _cinFocus, cw);
+            float dist = Mathf.Lerp(baseDist, _cinDist, cw) * (1 - _punch);
             float pitch = Mathf.Lerp(Pitch, _cinPitch, cw);
             _punch = Mathf.MoveTowards(_punch, 0, dt * 0.9f);
 

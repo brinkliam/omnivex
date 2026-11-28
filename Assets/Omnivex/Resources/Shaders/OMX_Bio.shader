@@ -18,6 +18,7 @@ Shader "Omnivex/Bio"
         _Dissolve ("Digest", Range(0,1)) = 0
         [HDR] _EmissionColor ("Flat Emission", Color) = (0,0,0,0)
         [HDR] _WindowGlow ("Vertex-alpha glow (windows)", Color) = (0,0,0,0)
+        _Fade ("Occlusion fade (screen dither)", Range(0,1)) = 0
     }
     SubShader
     {
@@ -27,7 +28,7 @@ Shader "Omnivex/Bio"
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
         CBUFFER_START(UnityPerMaterial)
             half4 _BaseColor; half4 _GlowColor; half _VeinAmount; half _VeinScale; half _Pulse; half _Wobble; half _WobbleSpeed;
-            half4 _RimColor; half _Rim; half _Gloss; half _Flash; half _Dissolve; half4 _EmissionColor; half4 _WindowGlow;
+            half4 _RimColor; half _Rim; half _Gloss; half _Flash; half _Dissolve; half4 _EmissionColor; half4 _WindowGlow; half _Fade;
         CBUFFER_END
         half4 _OMX_AmbSky; half4 _OMX_AmbGround;
 
@@ -71,6 +72,13 @@ Shader "Omnivex/Bio"
 
             half4 frag(V i) : SV_Target
             {
+                // see-through when blocking the view of the creature: an ordered 4x4 dither, no transparency sorting
+                if (_Fade > 0.001)
+                {
+                    const float bayer[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
+                    uint2 px = (uint2)i.positionCS.xy % 4u;
+                    clip((bayer[px.y * 4u + px.x] + 0.5) / 16.0 - _Fade);
+                }
                 if (_Dissolve > 0.001)
                 {
                     float h = Hash3(floor(i.posOS * 14));

@@ -21,7 +21,7 @@ Play the web build at https://omnivex-one.vercel.app (add `?dev=1` for the test 
 | Pause | II button | Esc / P |
 | Photo mode | PHOTO button (hides the UI and saves a screenshot) | same |
 
-Dev keys work in the Editor, development builds, and the web build with `?dev=1` (an on-screen line lists them): **F7** full heal, **F8** start the Bastion fight at boss-fight size, **F9** jump to Stage 2 at its normal starting size, **F10** grow one size tier. They auto-pick mutations along the way, so no chain of Evolve screens appears.
+Dev keys work in the Editor, development builds, and the web build with `?dev=1` (an on-screen line lists them): **F7** full heal, **F8** start the Bastion fight at boss-fight size, **F9** jump to Stage 2 at its normal starting size, **F10** grow one size tier. They auto-pick mutations along the way, so no chain of Evolve screens appears. Add `&device=mobile` (with `?dev=1`) to get the touch layout in a desktop browser: thumbstick, DASH and the tablet UI scale, e.g. `?dev=1&device=mobile` in a 768x1024 window. In dev mode the browser console also logs, every 5 s of a boss fight, where the biomass came from (`[OMX] dev: boss-fight biomass ...`).
 
 ## What's in this build
 

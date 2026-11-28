@@ -23,7 +23,8 @@ namespace OMX.Game
         int _touchId = -1;
         readonly System.Collections.Generic.HashSet<int> _knownTouches = new System.Collections.Generic.HashSet<int>();
         bool _mouseDown;
-        public float StickRadius => Mathf.Clamp(Screen.dpi > 0 ? Screen.dpi * 0.5f : Mathf.Min(Screen.width, Screen.height) * 0.11f, 56f, 220f);
+        /// <summary>Ring radius in screen pixels: 11 mm (a 22 mm ring) on phones, tablets and desktops alike.</summary>
+        public float StickRadius => Mathf.Clamp(11f * DeviceInfo.ScreenPxPerMm, 36f, 420f);
 
         /// <summary>The always-visible thumbstick in the lower-left corner (screen pixels). Pressing near it uses it as a
         /// fixed stick; pressing anywhere else spawns a floating stick under the finger.</summary>

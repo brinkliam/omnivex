@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#06141a">
   <title>Omnivex</title>
+  <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
   <style>
     html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #06141a; touch-action: none; overscroll-behavior: none; }
     #stage { position: fixed; inset: 0; }
@@ -16,10 +17,12 @@
     #loading p { margin: 0 0 1.6em; opacity: .75; letter-spacing: .12em; font-size: clamp(12px, 2.4vw, 16px); text-align: center; padding: 0 16px; }
     #bar { width: min(360px, 70vw); height: 6px; border-radius: 3px; background: rgba(255,255,255,.12); overflow: hidden; }
     #fill { width: 0; height: 100%; background: linear-gradient(90deg, #1f8f86, #3cf2d8); box-shadow: 0 0 12px #3cf2d8; transition: width .2s; }
-    #fs { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); width: 44px; height: 44px; border-radius: 12px; border: 1px solid rgba(60,242,216,.5);
+    #fs { position: absolute; left: 50%; bottom: calc(26px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: 44px; height: 44px; border-radius: 12px; border: 1px solid rgba(60,242,216,.5);
       background: rgba(14,16,28,.6) center/22px no-repeat; cursor: pointer; display: none; z-index: 5;
       background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233cf2d8' stroke-width='2.2' stroke-linecap='round'%3E%3Cpath d='M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5'/%3E%3C/svg%3E"); }
     #fs:hover { background-color: rgba(20,60,60,.8); }
+    /* short landscape phones: a smaller button tucked lower, so the menu's last row stays clear */
+    @media (max-height: 480px) { #fs { bottom: calc(6px + env(safe-area-inset-bottom)); width: 34px; height: 34px; border-radius: 9px; } }
     #warning { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); max-width: 90vw; z-index: 6; font: 14px sans-serif; }
   </style>
 </head>
@@ -41,6 +44,9 @@
     const isTouchMac = /Macintosh|MacIntel/.test(navigator.userAgent + " " + (navigator.platform || "")) && navigator.maxTouchPoints > 1;
     const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || isTouchMac;
     window.omxDeviceClass = isMobile ? "mobile" : "desktop";   // read by Assets/Plugins/WebGL/OMXDevice.jslib
+    // dev only: ?dev=1&device=mobile tests the touch/tablet layout (stick, DASH, tablet UI scale) from a desktop browser
+    const qs = new URLSearchParams(location.search);
+    if (qs.get("dev") === "1" && (qs.get("device") === "mobile" || qs.get("device") === "desktop")) window.omxDeviceClass = qs.get("device");
 
     function showBanner(msg, type) {
       const w = document.getElementById("warning");
@@ -53,9 +59,9 @@
 
     const config = {
       arguments: [],
-      dataUrl: "Build/2b34162bc49eb4d7ea901db094210661.data.unityweb",
-      frameworkUrl: "Build/a5424156ad75c63d580ef1638c65b751.framework.js.unityweb",
-      codeUrl: "Build/3477e67bf26e311c3b99a628fb70729d.wasm.unityweb",
+      dataUrl: "Build/2de931dcae2d6f670679cea5478202db.data.unityweb",
+      frameworkUrl: "Build/000b1c7b6843d2b6b00ebdd4c5bd0e95.framework.js.unityweb",
+      codeUrl: "Build/76c46e835f50a37dece8680b92a45b13.wasm.unityweb",
       streamingAssetsUrl: "StreamingAssets",
       companyName: "Omnivex",
       productName: "Omnivex",
@@ -94,7 +100,7 @@
     };
 
     const script = document.createElement("script");
-    script.src = "Build/2d5bd302a4ab1d5f79f4a4721b276050.loader.js";
+    script.src = "Build/7b483dc8ae0d0d1c8fd641d3f4a75d8c.loader.js";
     script.onload = () => {
       createUnityInstance(canvas, config, (p) => { document.getElementById("fill").style.width = (100 * p) + "%"; })
         .then((instance) => {

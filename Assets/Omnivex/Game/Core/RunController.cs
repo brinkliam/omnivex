@@ -45,6 +45,11 @@ namespace OMX.Game
         bool _bossSpawned, _bossDone;
         int _lastTier;
         float _evoDelay = -1, _bossCountdown = -1, _dyingT, _clearT;
+        // Evolve screens never chain: the pacer spaces them out (20 s of play), holds them through boss fights and
+        // dev jumps; only a boss's gift skips the gap. See OMX.Core.EvolutionPacer.
+        readonly EvolutionPacer _pacer = new EvolutionPacer();
+        bool _giftPending;
+        public double EvolveGap => _pacer.SinceLastOpen;
         readonly HashSet<string> _seenThisSave = new HashSet<string>();
         Rng _offerRng;
 
@@ -53,8 +58,9 @@ namespace OMX.Game
 
         public void Init()
         {
-            Player.OnEvolutionReady += _ => { if (_evoDelay < 0) _evoDelay = 0.55f; Fx.I.Ring(Player.transform.position, Palette.Hdr(Palette.Accent, 3f), Player.Radius, Player.Radius * 4, 0.6f); Audio.Play("select", 0.7f, 1.2f); };
+            Player.OnEvolutionReady += _ => { Fx.I.Ring(Player.transform.position, Palette.Hdr(Palette.Accent, 3f), Player.Radius, Player.Radius * 4, 0.6f); Audio.Play("select", 0.7f, 1.2f); };
             Player.OnAte += OnAte;
+            if (Bootstrap.Dev) Player.DevTally = (src, v) => { if (ActiveBoss.Active) { _devTally.TryGetValue(src, out float t); _devTally[src] = t + v; } };
             Player.OnDied += OnDied;
             Eco.OnKilled += c => { Player.Kills++; };
             Boss.OnIntroDone += IntroDone;
@@ -78,7 +84,9 @@ namespace OMX.Game
             foreach (var c in Services.Save.codex) _seenThisSave.Add(c);
         }
 
-        void IntroDone() { if (State == RunState.BossIntro) { State = RunState.Playing; Player.Controllable = true; } }
+        void IntroDone() { if (State == RunState.BossIntro) { State = RunState.Playing; Player.Controllable = true; } _pacer.BossBarShown(); }
+
+        bool CanOpenEvolve() => Player.IsAlive && _pacer.CanOpen(Player.Genome.PendingEvolutions, State == RunState.BossIntro, ActiveBoss.Active, _giftPending);
 
         static string StarText(int s) => s switch
         {
@@ -116,6 +124,7 @@ namespace OMX.Game
             Eco.SpawningEnabled = true; Eco.PreyTarget = 46;
             Eco.Populate(30);
             Military.Begin();
+            _pacer.Hold();   // carried-over evolutions wait a beat into the town
             _bossSpawned = false; _bossDone = false; _bossCountdown = -1; _buildingsDestroyed = 0;
             State = RunState.Playing;
             Player.Controllable = true;
@@ -138,6 +147,7 @@ namespace OMX.Game
             Player.Heal(1f);
             _lastTier = Player.Genome.Tier;
             _evoDelay = -1;
+            _pacer.Hold();   // dev jumps never surface Evolve screens (their picks were applied silently)
         }
 
         /// <summary>F9: straight to Harrowgate at the normal Stage 2 starting size (end of the pool), no Evolve screens.</summary>
@@ -182,6 +192,7 @@ namespace OMX.Game
             State = RunState.Lair;
             Player.Controllable = false;
             Boss.Despawn(); Bastion.Despawn();
+            Rig.FrameAlso = null;
             Proj.ClearAll();
             Eco.Clear();
             SetStage(1);
@@ -213,6 +224,7 @@ namespace OMX.Game
             _runEnded = false;
             RevivedThisRun = false; _bossSpawned = false; _bossDone = false; _lastTier = 0; RunTime = 0;
             _evoDelay = g.PendingEvolutions > 0 ? 1.2f : -1; _bossCountdown = -1;
+            _pacer.Reset(); _giftPending = false;
             Player.Controllable = true;
             State = RunState.Playing;
             UI.ShowHud(); UI.ResetStickHint();
@@ -240,10 +252,20 @@ namespace OMX.Game
             {
                 RunTime += dt;
                 UpdateThreat();
+                if (Bootstrap.Dev) DevTallyTick(dt);
                 int tier = Player.Genome.Tier;
                 if (tier > _lastTier) { _lastTier = tier; TierUp(tier); }
-                if (_evoDelay < 0 && State == RunState.Playing && Player.Genome.PendingEvolutions > 0 && Player.IsAlive) _evoDelay = 0.6f;
-                if (_evoDelay >= 0 && State == RunState.Playing) { _evoDelay -= dt; if (_evoDelay < 0) OpenEvolution(); }
+                // keep the boss and the player in frame together once its intro is over
+                var boss = ActiveBoss;
+                Rig.FrameAlso = boss.Active && State == RunState.Playing ? boss.Position : (Vector3?)null;
+                Rig.FrameAlsoRadius = boss.Radius;
+                if (State == RunState.Playing)
+                {
+                    _pacer.Advance(dt);
+                    // a short beat after the threshold glow, then open only if the pacer still allows it
+                    if (_evoDelay >= 0) { _evoDelay -= dt; if (_evoDelay < 0 && CanOpenEvolve()) OpenEvolution(); }
+                    else if (CanOpenEvolve()) _evoDelay = 0.6f;
+                }
                 if (!_bossSpawned && tier >= (Stage == 2 ? 8 : 4) && _bossCountdown < 0)
                 {
                     _bossCountdown = 4f;
@@ -310,6 +332,22 @@ namespace OMX.Game
             _ => "Harrowgate is yours. Fort Harrow knows it.",
         };
 
+        // dev only: where the biomass comes from during a boss fight, logged every 5 s (browser console with ?dev=1)
+        readonly System.Collections.Generic.Dictionary<string, float> _devTally = new System.Collections.Generic.Dictionary<string, float>();
+        float _devTallyT;
+        void DevTallyTick(float dt)
+        {
+            if (!ActiveBoss.Active) { _devTally.Clear(); _devTallyT = 0; return; }
+            _devTallyT += dt;
+            if (_devTallyT < 5f) return;
+            var sb = new System.Text.StringBuilder("[OMX] dev: boss-fight biomass over ").Append(_devTallyT.ToString("0.0")).Append("s:");
+            float sum = 0;
+            foreach (var kv in _devTally) { sb.Append(' ').Append(kv.Key).Append('=').Append(kv.Value.ToString("0")); sum += kv.Value; }
+            sb.Append("  total=").Append(sum.ToString("0")).Append("  pending=").Append(Player.Genome.PendingEvolutions);
+            Debug.Log(sb.ToString());
+            _devTally.Clear(); _devTallyT = 0;
+        }
+
         void OnAte(Critter c, float value)
         {
             Services.Ads.NotifyGameplay();
@@ -328,7 +366,7 @@ namespace OMX.Game
 
         void OpenEvolution()
         {
-            if (Player.Genome.PendingEvolutions <= 0) return;
+            if (State != RunState.Playing || Player.Genome.PendingEvolutions <= 0) return;   // one Evolve screen at a time
             _offer = Evolution.Offer(Player.Genome, _offerRng, 3, Lab.RareLuck(Services.Save));
             foreach (var gift in new[] { ("matriarch_infection", "crown"), ("bastion_core", "reactor") })
                 if (Player.Genome.Flags.Contains(gift.Item1) && Player.Genome.CanTake(MutationCatalog.Get(gift.Item2)) && !_offer.Exists(m => m.Id == gift.Item2))
@@ -342,6 +380,8 @@ namespace OMX.Game
                 if (_bossDone && State == RunState.Playing) BeginStageClear();
                 return;
             }
+            _pacer.Opened();
+            _giftPending = false;
             State = RunState.Evolving;
             Time.timeScale = 0;
             Player.Controllable = false;
@@ -388,8 +428,8 @@ namespace OMX.Game
             UI.Flash(Palette.Of(m.Dna), m.Rarity == Rarity.Legendary ? 0.6f : 0.3f);
             UI.Toast(m.Name.ToUpperInvariant() + (Player.Genome.Level(m.Id) > 1 ? " " + Roman(Player.Genome.Level(m.Id)) : ""), Player.Genome.BuildTitle, Palette.Of(m.Dna));
             Services.Analytics.Track("evolution_chosen", ("id", m.Id), ("level", Player.Genome.Level(m.Id).ToString()));
-            if (Player.Genome.PendingEvolutions > 0) _evoDelay = 0.8f;
-            if (_bossDone && Player.Genome.PendingEvolutions == 0) BeginStageClear();
+            // further pending evolutions wait for the pacer (they carry into the next stage if the stage ends)
+            if (_bossDone) BeginStageClear();
         }
 
         static string Roman(int n) => n switch { 2 => "II", 3 => "III", _ => "I" };
@@ -429,6 +469,7 @@ namespace OMX.Game
             UI.Flash(Color.white, 0.8f);
             Services.Analytics.Track("boss_defeated", ("t", RunTime.ToString("0")));
             Services.Persist();
+            _giftPending = true;   // the boss's gift may skip the gap (never during a fight)
             _evoDelay = 3.2f;
         }
 
@@ -444,6 +485,7 @@ namespace OMX.Game
             UI.Flash(Palette.Warning, 0.8f);
             Services.Analytics.Track("boss_defeated", ("stage", "2"), ("t", RunTime.ToString("0")));
             Services.Persist();
+            _giftPending = true;   // the boss's gift may skip the gap (never during a fight)
             _evoDelay = 3.2f;
         }
 
@@ -501,6 +543,7 @@ namespace OMX.Game
             // shut the fight down first: no boss, no shells in the air, no military, and the creature can't be hurt
             Player.RunEnded = true;
             Boss.Despawn(); Bastion.Despawn();
+            Rig.FrameAlso = null;
             Proj.ClearAll();
             Military.End();
             Eco.RemoveHostiles();
@@ -508,7 +551,7 @@ namespace OMX.Game
             Rig.Cinematic(Player.transform.position, 20, 0);
             var g = Player.Genome;
             var save = Services.Save;
-            int essence = Payout.Essence(g.BiomassTotal, Player.Kills, g.Evolutions, Stage == 2 || _bossDone, cleared) + (Stage == 2 ? 40 + _buildingsDestroyed + (_bossDone ? 60 : 0) : 0);
+            int essence = Payout.Essence(g.BiomassTotal, Player.Kills, g.Evolutions, Stage == 2 || _bossDone, cleared) + (Stage == 2 ? TownRules.StageTwoBonus(_buildingsDestroyed, _bossDone) : 0);
             var r = new RunResult
             {
                 Cleared = cleared, BossKilled = _bossDone, Biomass = g.BiomassTotal, Seconds = RunTime, Kills = Player.Kills,

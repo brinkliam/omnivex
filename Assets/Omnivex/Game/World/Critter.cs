@@ -23,6 +23,8 @@ namespace OMX.Game
         public Dna Dna;                   // morsels inherit their victim's DNA
         public float Value;               // biomass override (morsels)
         public bool Elite;
+        /// <summary>Summoned by a boss (the Bastion's drones): killing it leaves no ichor, so the fight can't farm biomass.</summary>
+        public bool Summoned;
         public float Age;                 // seconds since spawn (grow-in)
         public float Stun;                // EMP / quake: no thinking while > 0
         public float Tint;                // per-instance variety

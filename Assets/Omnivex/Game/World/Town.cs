@@ -17,7 +17,9 @@ namespace OMX.Game
         public float CollapseT = -1, ChewFx, Tilt;
         public Vector3 TiltAxis;
         public bool Tree;            // swallowed whole on touch instead of chewed
-        public bool KilledByPlayer;  // who landed the final blow (gunships and the Bastion level the town too)
+        public bool KilledByPlayer;  // credited to the player (see StructureCredit): only then does it count or drop biomass
+        public StructureCredit Credit;
+        public float Fade, FadeShown; // occlusion dither (0 opaque .. ~0.7 see-through)
         public bool Standing => Stage < 3 && CollapseT < 0;
     }
 
@@ -222,7 +224,7 @@ namespace OMX.Game
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var mr = go.AddComponent<MeshRenderer>(); mr.sharedMaterial = _bldMat;
             float hp = Mathf.Max(30, w * d * h * 0.14f);
-            Buildings.Add(new Building { Kind = kind, T = go.transform, R = mr, C = c, Half = new Vector2(w, d) / 2, H = h, Hp = hp, MaxHp = hp, Req = req, Value = value, Dna = dna });
+            Buildings.Add(new Building { Kind = kind, T = go.transform, R = mr, C = c, Half = new Vector2(w, d) / 2, H = h, Hp = hp, MaxHp = hp, Req = req, Value = value, Dna = dna, Credit = new StructureCredit(hp) });
         }
 
         void AddTree(Vector2 c)
@@ -293,7 +295,7 @@ namespace OMX.Game
             {
                 if (!b.Standing) continue;
                 if ((Closest(b, p) - p).sqrMagnitude > radius * radius) continue;
-                if (b.Tree) { Fell(b, false); continue; }
+                if (b.Tree) { Fell(b, false, TownRules.TreeSpills(by)); continue; }   // trees the Bastion tramples leave no food
                 Damage(b, dmg, by);
             }
         }
@@ -314,7 +316,9 @@ namespace OMX.Game
         void Damage(Building b, float dmg, Instigator by)
         {
             if (!b.Standing) return;
-            b.Hp -= dmg;
+            if (b.Credit == null) b.Credit = new StructureCredit(b.MaxHp);
+            bool collapsed = b.Credit.Damage(dmg, by);
+            b.Hp = b.Credit.Hp;
             float f = b.Hp / b.MaxHp;
             int stage = f > 0.66f ? 0 : f > 0.33f ? 1 : 2;
             if (stage > b.Stage)
@@ -325,7 +329,7 @@ namespace OMX.Game
                 Burst(b, 10 + stage * 8);
                 Audio?.At("vent", b.T.position, 0.5f);
             }
-            if (b.Hp <= 0) { b.KilledByPlayer = by == Instigator.Player; Collapse(b); }
+            if (collapsed) { b.KilledByPlayer = b.Credit.CreditPlayer; Collapse(b); }
         }
 
         void Collapse(Building b)
@@ -337,12 +341,12 @@ namespace OMX.Game
             Audio?.At("slam", b.T.position, 0.6f + size * 0.4f);
         }
 
-        void Fell(Building b, bool eaten)
+        void Fell(Building b, bool eaten, bool spill = true)
         {
             b.Stage = 3;
             b.T.gameObject.SetActive(false);
             if (eaten) Player.Consume(b.Value, b.Dna, b.T.position + Vector3.up * b.H * 0.5f, 0.6f);
-            else Eco.SpawnMorsel(b.T.position + Vector3.up, b.Value, b.Dna);
+            else if (spill) Eco.SpawnMorsel(b.T.position + Vector3.up, b.Value, b.Dna);
             Fx.I.Burst(b.T.position + Vector3.up * b.H * 0.6f, Palette.Hdr(Palette.Of(Dna.Flora), 1.6f), 10, 3, 0.5f, 0.6f);
         }
 
@@ -397,7 +401,9 @@ namespace OMX.Game
                     {
                         b.CollapseT = -1; b.Stage = 3;
                         b.T.gameObject.SetActive(false);
-                        int n = Mathf.Clamp(2 + (int)(b.Value / 30), 2, 9);
+                        // only the player's own demolition spills biomass; what the Bastion or artillery levels is just rubble
+                        // (this stopped boss fights from flooding the player with biomass and chaining Evolve screens)
+                        int n = b.KilledByPlayer ? Mathf.Clamp(2 + (int)(b.Value / 30), 2, 9) : 0;
                         for (int i = 0; i < n; i++)
                             Eco.SpawnMorsel(new Vector3(b.C.x + _rng.Range(-b.Half.x, b.Half.x) * 0.7f, 1, b.C.y + _rng.Range(-b.Half.y, b.Half.y) * 0.7f), b.Value / n, b.Dna);
                         Fx.I.Ring(new Vector3(b.C.x, 0.3f, b.C.y), Palette.Hdr(Palette.Warning, 2f), Mathf.Max(b.Half.x, b.Half.y), Mathf.Max(b.Half.x, b.Half.y) * 3, 0.8f);
@@ -426,6 +432,8 @@ namespace OMX.Game
                 if (_rng.Chance(dt * 4)) Audio?.Gulp(0.9f, true);
             }
 
+            UpdateOcclusion(dt);
+
             foreach (var c in _chunks)
             {
                 if (!c.t.gameObject.activeSelf) continue;
@@ -438,6 +446,53 @@ namespace OMX.Game
                 if (c.life < 0.4f) c.t.localScale *= 1 - dt * 3;
                 if (c.life <= 0) c.t.gameObject.SetActive(false);
             }
+        }
+
+        /// <summary>
+        /// Buildings (and trees) between the camera and the creature dither out so the player is never hidden.
+        /// A segment-vs-box test per building; the shader property is only touched when the fade actually changes.
+        /// </summary>
+        void UpdateOcclusion(float dt)
+        {
+            if (Rig == null || Rig.Cam == null || Player == null) return;
+            var cam = Rig.Cam.transform.position;
+            var pp = Player.transform.position;
+            float pr = Player.Radius;
+            foreach (var b in Buildings)
+            {
+                float target = 0;
+                if (b.Standing && b.CollapseT < 0)
+                {
+                    // test the sight lines to the creature's centre and to its top
+                    if (SegmentHitsBox(cam, pp, b, pr * 0.7f) || SegmentHitsBox(cam, pp + Vector3.up * pr, b, pr * 0.7f)) target = 0.72f;
+                }
+                b.Fade = Mathf.MoveTowards(b.Fade, target, dt * 4f);
+                if (Mathf.Abs(b.Fade - b.FadeShown) > 0.02f || (b.Fade == 0 && b.FadeShown != 0))
+                {
+                    b.FadeShown = b.Fade;
+                    b.R.GetPropertyBlock(_mpb);
+                    _mpb.SetFloat("_Fade", b.Fade);
+                    b.R.SetPropertyBlock(_mpb);
+                }
+            }
+        }
+
+        static bool SegmentHitsBox(Vector3 a, Vector3 bPt, Building b, float pad)
+        {
+            var min = new Vector3(b.C.x - b.Half.x - pad, 0, b.C.y - b.Half.y - pad);
+            var max = new Vector3(b.C.x + b.Half.x + pad, b.H + 0.6f, b.C.y + b.Half.y + pad);
+            var d = bPt - a;
+            float t0 = 0, t1 = 1;
+            for (int i = 0; i < 3; i++)
+            {
+                float o = a[i], dir = d[i];
+                if (Mathf.Abs(dir) < 1e-6f) { if (o < min[i] || o > max[i]) return false; continue; }
+                float inv = 1f / dir, ta = (min[i] - o) * inv, tb = (max[i] - o) * inv;
+                if (ta > tb) { var tmp = ta; ta = tb; tb = tmp; }
+                t0 = Mathf.Max(t0, ta); t1 = Mathf.Min(t1, tb);
+                if (t0 > t1) return false;
+            }
+            return t1 < 0.995f || t0 < 0.95f;   // the box sits in front of the creature, not just around its own spot
         }
 
         /// <summary>Raised when the player bumps something it's too small to break (UI shows a hint).</summary>

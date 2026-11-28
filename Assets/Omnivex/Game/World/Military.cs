@@ -27,7 +27,7 @@ namespace OMX.Game
 
         public void Noise(float amount)
         {
-            if (!Active) return;
+            if (!Active || amount <= 0) return;   // zero-noise events (uncredited collapses) must not reset the cool-down
             Alert = Mathf.Min(5.5f, Alert + amount * Gain);
             Quiet = 0;
         }
@@ -39,7 +39,7 @@ namespace OMX.Game
             else if (c.Kind.Military) Noise(0.2f);
         }
 
-        public void OnBuilding(Building b) => Noise(b.Tree ? 0.02f : 0.25f + b.H * 0.02f);
+        public void OnBuilding(Building b) => Noise(TownRules.CollapseNoise(b.KilledByPlayer, b.Tree, b.H));
 
         void Update()
         {

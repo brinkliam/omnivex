@@ -16,6 +16,8 @@ namespace OMX.Game
         Volume _volume; Bloom _bloom; Vignette _vig; ColorAdjustments _ca; ChromaticAberration _chroma;
         Light _sun;
         bool _dev;
+        /// <summary>Dev mode (?dev=1, Editor, development builds): enables the dev keys and the boss-fight biomass log.</summary>
+        public static bool Dev { get; private set; }
         float _hurtPulse;
 
         void Awake()
@@ -25,6 +27,7 @@ namespace OMX.Game
             QualitySettings.vSyncCount = 0;
             Screen.sleepTimeout = SleepTimeout.NeverSleep;
             _dev = Application.isEditor || Debug.isDebugBuild || (Application.absoluteURL ?? "").Contains("dev=1");
+            Dev = _dev;
         }
 
         void Start()
@@ -180,14 +183,18 @@ namespace OMX.Game
         [System.Runtime.InteropServices.DllImport("__Internal")] static extern int OMX_IsTouchDevice();
 #endif
         /// <summary>Phones and tablets, including iPads whose Safari claims to be a Mac (see OMXDevice.jslib).</summary>
+        static bool? _mobileLike;
         public static bool IsMobileLike
         {
             get
             {
+                if (_mobileLike.HasValue) return _mobileLike.Value;
+                bool m = Application.isMobilePlatform;
 #if UNITY_WEBGL && !UNITY_EDITOR
-                try { if (OMX_IsTouchDevice() == 1) return true; } catch { }
+                try { if (OMX_IsTouchDevice() == 1) m = true; } catch { }
 #endif
-                return Application.isMobilePlatform;
+                _mobileLike = m;
+                return m;
             }
         }
 
