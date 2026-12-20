@@ -53,9 +53,27 @@ namespace OMX.Game
         public static readonly CritterKind Tank = new CritterKind { Id = "tank", Name = "Siege Tank", Dna = Dna.Alloy, Brain = Brain.Artillery, Speed = 1.8f, Turn = 1.4f, Size = 2.6f, Value = 70, Damage = 16, HpPerArea = 28, EatRatio = 0.95f, Military = true };
         public static readonly CritterKind Drone = new CritterKind { Id = "drone", Name = "Hunter Drone", Dna = Dna.Volt, Brain = Brain.Shooter, Speed = 5f, Turn = 5, Size = 0.5f, Value = 6, Damage = 4, HpPerArea = 30, Altitude = 4, Military = true };
 
+        // ---- the pond grows up: the micro phase (cells and germs) gives way to the fish phase at evolution PondFishAt
+        public const int PondFishAt = 7;
+        public static readonly CritterKind Amoeba = new CritterKind { Id = "amoeba", Name = "Hunter Amoeba", Dna = Dna.Flesh, Brain = Brain.Predator, Speed = 3.8f, Turn = 3.2f, Damage = 14, HpPerArea = 20, EatRatio = 1.0f };
+        public static readonly CritterKind Minnow = new CritterKind { Id = "minnow", Name = "Minnow", Dna = Dna.Flesh, Brain = Brain.Skittish, Speed = 4.8f, Turn = 7 };
+        public static readonly CritterKind Shrimp = new CritterKind { Id = "shrimp", Name = "Shrimp", Dna = Dna.Mineral, Brain = Brain.Skittish, Speed = 2.6f, Turn = 6, EatRatio = 0.8f, HpPerArea = 26 };
+        public static readonly CritterKind Jelly = new CritterKind { Id = "jelly", Name = "Jellyfish", Dna = Dna.Toxin, Brain = Brain.Drift, Speed = 0.6f, ContactDamage = 6 };
+        public static readonly CritterKind Glowfish = new CritterKind { Id = "glowfish", Name = "Glowfish", Dna = Dna.Volt, Brain = Brain.Skittish, Speed = 4f, Turn = 8, ContactDamage = 3 };
+        public static readonly CritterKind KelpPod = new CritterKind { Id = "kelppod", Name = "Kelp Pod", Dna = Dna.Flora, Brain = Brain.Drift, Speed = 0.5f };
+        public static bool IsMicro(CritterKind k) => k == Driftspore || k == Glimmermite || k == Shellbit || k == Voltling || k == Toxbloom || k == Amoeba;
+
         public static readonly CritterKind[] Prey = { Driftspore, Glimmermite, Shellbit, Voltling, Toxbloom };
 
-        public static CritterKind PreyFor(Dna d, Rng r) => d switch
+        public static CritterKind PreyFor(Dna d, Rng r, bool fish) => fish ? d switch
+        {
+            Dna.Flora => KelpPod,
+            Dna.Flesh => Minnow,
+            Dna.Mineral => Shrimp,
+            Dna.Volt => Glowfish,
+            Dna.Toxin => Jelly,
+            _ => r.Chance(0.5f) ? Minnow : Shrimp,
+        } : d switch
         {
             Dna.Flora => Driftspore,
             Dna.Flesh => Glimmermite,

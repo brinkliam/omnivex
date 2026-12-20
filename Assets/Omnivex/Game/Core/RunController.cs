@@ -198,6 +198,16 @@ namespace OMX.Game
 
         readonly Rng _devRng = new Rng(5);
 
+        void OutgrowMicroWorld()
+        {
+            Eco.OutgrowMicroWorld();
+            Rig.Pull = 0.45f; Rig.Shake(0.25f);
+            _evoDelay = 3.4f;   // let the moment land before the Evolve screen covers it
+            Fx.I.Ring(Player.transform.position, Palette.Hdr(Palette.Accent, 2.5f), Player.Radius, Player.Radius * 14, 1.2f);
+            UI.BigTitle("MICRO WORLD OUTGROWN", "The germs are gone. Now hunt the fish.", 3.4f);
+            Services.Analytics.Track("pond_fish", ("t", RunTime.ToString("0")));
+        }
+
         void DevSettle()
         {
             Player.Mutated();
@@ -291,7 +301,7 @@ namespace OMX.Game
             Player.BeginRun(g);
             Boss.HealthMul = Mods.BossHealth; Boss.DamageTakenMul = Mods.BossDamage;
             Rig.Yaw = 0; Rig.Target = Player.transform; Rig.SnapToTarget(); Rig.Cinematic(Vector3.zero, 10, 0);
-            Eco.SpawningEnabled = true; Eco.PreyTarget = Mathf.RoundToInt(58 * Mods.PreyMul); Eco.PredatorScale = Mods.PredatorScale; Eco.PredatorGrace = 25f;
+            Eco.SpawningEnabled = true; Eco.PreyTarget = Mathf.RoundToInt(58 * Mods.PreyMul); Eco.PredatorScale = Mods.PredatorScale; Eco.PredatorGrace = 25f; Eco.FishPhase = false;
             Eco.Populate(34);
             RerollsLeft = Mods.FreeRerolls;
             _runEnded = false;
@@ -346,6 +356,7 @@ namespace OMX.Game
                 if (Bootstrap.Dev) DevTallyTick(dt);
                 int tier = Player.Genome.Tier;
                 if (tier > _lastTier) { _lastTier = tier; TierUp(tier); }
+                if (Stage == 1 && !Eco.FishPhase && Player.Genome.ThresholdsCrossed >= Kinds.PondFishAt) OutgrowMicroWorld();
                 // keep the boss and the player in frame together once its intro is over
                 var boss = ActiveBoss;
                 Rig.FrameAlso = boss.Active && State == RunState.Playing ? boss.Position : (Vector3?)null;

@@ -302,7 +302,7 @@ namespace OMX.Game
                 {
                     TakeDamage(k.ContactDamage, c.Pos);
                     c.Cooldown = 1f;
-                    if (k == Kinds.Voltling) Fx.I.Lightning(c.Pos, transform.position, Palette.Hdr(Palette.Of(Dna.Volt), 3));
+                    if (k == Kinds.Voltling || k == Kinds.Glowfish) Fx.I.Lightning(c.Pos, transform.position, Palette.Hdr(Palette.Of(Dna.Volt), 3));
                 }
                 // soft push so big things feel solid
                 var away = transform.position - c.Pos; away.y = 0;

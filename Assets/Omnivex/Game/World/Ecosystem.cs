@@ -22,6 +22,8 @@ namespace OMX.Game
         public float PreyTarget = 58, PredatorScale = 1f;
         /// <summary>Seconds at the start of a pond run during which predators and lancers ignore you (time to learn the controls).</summary>
         public float PredatorGrace;
+        /// <summary>Stage 1 only: false = the micro world (cells, germs, amoebas), true = the fish world (fish, shrimp, jellies, eels).</summary>
+        public bool FishPhase;
         public int Stage = 1;
         static readonly uint[] Clothes = { 0xD4574A, 0x4A7AD4, 0xE0C04A, 0x5AB46A, 0xB45AD4, 0xE08A4A, 0xDADADA };
         static readonly uint[] Paints = { 0xC23A3A, 0x3A6AC2, 0xE0E0E0, 0x2A2A30, 0xE0B03A, 0x3AA07A };
@@ -90,6 +92,20 @@ namespace OMX.Game
                 if (Live[i].Hostile) { Recycle(Live[i]); Live.RemoveAt(i); }
         }
 
+        /// <summary>The pond grows up: every germ-scale thing pops in a shimmer and fish fill the water around you.</summary>
+        public void OutgrowMicroWorld()
+        {
+            FishPhase = true;
+            for (int i = Live.Count - 1; i >= 0; i--)
+            {
+                var c = Live[i];
+                if (!Kinds.IsMicro(c.Kind)) continue;
+                if (i % 3 == 0) Fx.I.Burst(c.Pos, Palette.Hdr(Palette.Of(c.Dna), 1.8f), 4, 2, c.Radius * 0.4f, 0.5f);
+                Recycle(c); Live.RemoveAt(i);
+            }
+            Populate(30);
+        }
+
         public void Clear()
         {
             for (int i = Live.Count - 1; i >= 0; i--) Recycle(Live[i]);
@@ -127,14 +143,14 @@ namespace OMX.Game
             {
                 // most predators are bigger than you; a few are the same size so fights are possible
                 float r = pr * (_rng.Chance(0.25f) ? _rng.Range(0.95f, 1.15f) : _rng.Range(1.25f, 2.1f));
-                var c = Spawn(Kinds.Snapjaw, pos, r);
+                var c = Spawn(FishPhase ? Kinds.Snapjaw : Kinds.Amoeba, pos, r);
                 if (tier >= 2 && _rng.Chance(0.12f)) { c.Elite = true; c.Radius *= 1.3f; c.Hp = c.MaxHp = c.MaxHp * 2.2f; c.Root.localScale = Vector3.one * c.Radius * 2; }
             }
-            else if (tier >= 1 && lancers < 1 + tier / 2)
+            else if (FishPhase && lancers < 1 + tier / 2)
             {
                 Spawn(Kinds.Lancer, pos, pr * _rng.Range(1.1f, 1.6f));
             }
-            else if (tier >= 1 && gulpers < 1 && (_gulperTimer -= 1.2f) <= 0)
+            else if (FishPhase && gulpers < 1 && (_gulperTimer -= 1.2f) <= 0)
             {
                 _gulperTimer = 50;
                 var far = Arena.RandomPoint(60, Arena.Bound - 6);
@@ -207,9 +223,9 @@ namespace OMX.Game
             var zone = Arena.ZoneAt(pos);
             var dna = _rng.Chance(0.62f) ? zone.Primary : _rng.Chance(0.6f) ? zone.Secondary : (Dna)_rng.Range(0, 5);
             if (dna == Dna.Void) dna = Dna.Flesh;
-            var k = Kinds.PreyFor(dna, _rng);
+            var k = Kinds.PreyFor(dna, _rng, FishPhase);
             float r = pr * (_rng.Chance(0.15f) ? _rng.Range(0.75f, 0.9f) : _rng.Range(0.22f, 0.7f));
-            if (k == Kinds.Shellbit) r *= 0.9f;
+            if (k == Kinds.Shellbit || k == Kinds.Shrimp) r *= 0.9f;
             Spawn(k, pos, r);
         }
 
@@ -577,7 +593,8 @@ namespace OMX.Game
                 c.JawL.localEulerAngles = new Vector3(0, open, 0);
                 c.JawR.localEulerAngles = new Vector3(0, -open, 0);
             }
-            if (c.Kind == Kinds.Driftspore) c.Root.rotation = Quaternion.Euler(0, c.T * 40, 0);
+            if (c.Kind == Kinds.Driftspore || c.Kind == Kinds.KelpPod) c.Root.rotation = Quaternion.Euler(0, c.T * (c.Kind == Kinds.KelpPod ? 12 : 40), 0);
+            if (c.Kind == Kinds.Jelly && c.Age >= 0.5f && c.Digest < 0) { float pulse = 1 + Mathf.Sin(c.T * 3f) * 0.08f; c.Root.localScale = new Vector3(pulse, 1, pulse) * c.Radius * 2; }
             if (c.Kind == Kinds.Voltling) c.Root.rotation = Quaternion.Euler(0, c.T * 220, 0);
             if (c.Kind.Brain == Brain.Morsel) c.Root.localScale = Vector3.one * c.Radius * 2 * (1 + Mathf.Sin(c.T * 6) * 0.12f);
             if (c.Kind == Kinds.Lancer)
@@ -596,7 +613,7 @@ namespace OMX.Game
                 }
                 if (c.State == 1) { c.Flash = Mathf.Max(c.Flash, 0.35f + 0.35f * Mathf.Sin(c.T * 30)); }
             }
-            if (c.Kind == Kinds.Snapjaw && c.State == 1) c.Flash = Mathf.Max(c.Flash, 0.25f);
+            if ((c.Kind == Kinds.Snapjaw || c.Kind == Kinds.Amoeba) && c.State == 1) c.Flash = Mathf.Max(c.Flash, 0.25f);
             if (c.Kind == Kinds.Heli || c.Kind == Kinds.Drone) c.Tail.localRotation = Quaternion.Euler(0, c.T * 1400, 0);
             if (c.Kind == Kinds.Police) { bool on = ((int)(c.T * 6)) % 2 == 0; c.JawL.localScale = on ? new Vector3(0.22f, 0.1f, 0.14f) : Vector3.zero; c.JawR.localScale = on ? Vector3.zero : new Vector3(0.22f, 0.1f, 0.14f); }
             if (c.Kind == Kinds.Tank && Player != null)

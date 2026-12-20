@@ -104,7 +104,7 @@ namespace OMX.Game
             {
                 var tint = col;
                 Part(c.Root, Sphere, body, Vector3.zero, Vector3.zero, new Vector3(0.75f, 0.6f, 1.15f), tint);
-                c.Tail = Part(c.Root, Fin, body, new Vector3(0, 0, -0.5f), new Vector3(0, 180, 0), new Vector3(0.5f, 0.15f, 0.6f), tint);
+                c.Tail = Part(c.Root, Fin, body, new Vector3(0, 0, -0.55f), new Vector3(0, 180, 0), new Vector3(0.1f, 0.05f, 1.1f), Color.Lerp(tint, Color.white, 0.4f));   // a whip-like flagellum, not a fish tail
                 Part(c.Root, Sphere, eye, new Vector3(0.18f, 0.18f, 0.42f), Vector3.zero, Vector3.one * 0.16f, Color.white);
                 Part(c.Root, Sphere, eye, new Vector3(-0.18f, 0.18f, 0.42f), Vector3.zero, Vector3.one * 0.16f, Color.white);
             }
@@ -247,6 +247,83 @@ namespace OMX.Game
                 var eye2 = Mats.Bio("drone_eye", Color.black, 0, Color.black, 0, 0, 1f); eye2.SetColor("_EmissionColor", Palette.Hdr(Palette.Danger, 5f));
                 Part(c.Root, Sphere, eye2, new Vector3(0, 0, 0.32f), Vector3.zero, Vector3.one * 0.18f, Color.white);
                 c.Tail = Part(c.Root, Boxy, body2, new Vector3(0, 0.22f, 0), Vector3.zero, new Vector3(1.3f, 0.03f, 0.1f), Palette.Hex(0x222222));
+            }
+            else if (k == Kinds.Amoeba)
+            {
+                // a germ-scale hunter: a wobbling translucent blob with reaching pseudopods and a hot red nucleus
+                var hide = Palette.Hex(0xD0507A);
+                body = Body(k, hide, 0.9f, 0.12f);
+                Part(c.Root, Lump, body, Vector3.zero, Vector3.zero, new Vector3(1f, 0.55f, 1.05f), hide);
+                for (int i = 0; i < 5; i++)
+                {
+                    float a = (i * 72 + 20) * Mathf.Deg2Rad;
+                    Part(c.Root, Lump, body, new Vector3(Mathf.Sin(a) * 0.48f, -0.04f, Mathf.Cos(a) * 0.48f), new Vector3(0, i * 72, 0), new Vector3(0.36f, 0.3f, 0.5f), Color.Lerp(hide, Color.white, 0.15f));
+                }
+                var nuc = Mats.Bio("amoeba_nucleus", Color.black, 0, Color.black, 0, 0, 1f);
+                nuc.SetColor("_EmissionColor", Palette.Hdr(Palette.Warning, 3.2f));
+                Part(c.Root, Sphere, nuc, new Vector3(0, 0.2f, 0.12f), Vector3.zero, new Vector3(0.34f, 0.24f, 0.3f), Color.white);
+                // a ring of tiny cilia "teeth" around the front: reads as a mouth from the top-down camera
+                for (int i = 0; i < 4; i++) Part(c.Root, ConeM, body, new Vector3(-0.18f + i * 0.12f, 0.02f, 0.5f), new Vector3(0, 0, 0), new Vector3(0.07f, 0.07f, 0.18f), Color.white);
+            }
+            else if (k == Kinds.Minnow)
+            {
+                var silver = Color.Lerp(Palette.Hex(0xB8D4EA), col, 0.25f);
+                body = Body(k, silver, 0.2f);
+                Part(c.Root, Sphere, body, Vector3.zero, Vector3.zero, new Vector3(0.5f, 0.45f, 1.25f), silver);
+                Part(c.Root, Sphere, body, new Vector3(0, 0.12f, 0.05f), Vector3.zero, new Vector3(0.32f, 0.2f, 0.95f), Color.Lerp(silver, Palette.Hex(0x2A4A6A), 0.6f));   // dark back stripe
+                c.Tail = Part(c.Root, Fin, body, new Vector3(0, 0, -0.55f), new Vector3(0, 180, 0), new Vector3(0.5f, 0.14f, 0.5f), silver);
+                Part(c.Root, Fin, body, new Vector3(0, 0.22f, -0.05f), new Vector3(-80, 0, 0), new Vector3(0.08f, 0.3f, 0.28f), silver);
+                Part(c.Root, Sphere, eye, new Vector3(0.17f, 0.1f, 0.42f), Vector3.zero, Vector3.one * 0.13f, Color.white);
+                Part(c.Root, Sphere, eye, new Vector3(-0.17f, 0.1f, 0.42f), Vector3.zero, Vector3.one * 0.13f, Color.white);
+            }
+            else if (k == Kinds.Shrimp)
+            {
+                var coral = Palette.Hex(0xFF8A62);
+                body = Body(k, coral, 0.3f);
+                for (int i = 0; i < 5; i++)
+                {
+                    float s = 1f - i * 0.14f;
+                    Part(c.Root, Sphere, body, new Vector3(0, 0.05f - i * 0.02f, 0.32f - i * 0.2f), new Vector3(-12 * i, 0, 0), new Vector3(0.48f * s, 0.4f * s, 0.32f), Color.Lerp(coral, Color.white, i % 2 * 0.15f));
+                }
+                c.Tail = Part(c.Root, Fin, body, new Vector3(0, -0.02f, -0.68f), new Vector3(0, 180, 0), new Vector3(0.45f, 0.08f, 0.32f), coral);
+                Part(c.Root, ConeM, body, new Vector3(0.1f, 0.08f, 0.5f), new Vector3(-8, 22, 0), new Vector3(0.03f, 0.03f, 0.9f), coral);
+                Part(c.Root, ConeM, body, new Vector3(-0.1f, 0.08f, 0.5f), new Vector3(-8, -22, 0), new Vector3(0.03f, 0.03f, 0.9f), coral);
+                Part(c.Root, Sphere, eye, new Vector3(0.14f, 0.16f, 0.42f), Vector3.zero, Vector3.one * 0.1f, Color.white);
+                Part(c.Root, Sphere, eye, new Vector3(-0.14f, 0.16f, 0.42f), Vector3.zero, Vector3.one * 0.1f, Color.white);
+            }
+            else if (k == Kinds.Jelly)
+            {
+                var bellCol = Palette.Hex(0xC67AFF);
+                var bell = Mats.Bio("jelly_bell", Palette.Hdr(bellCol, 1.1f), 0.7f, Palette.Hdr(bellCol, 1.6f), 0.6f, 0.1f, 0.55f, 3f, 4f);
+                Part(c.Root, Sphere, bell, new Vector3(0, 0.1f, 0), Vector3.zero, new Vector3(1f, 0.55f, 1f), bellCol);
+                Part(c.Root, Sphere, bell, new Vector3(0, 0.22f, 0), Vector3.zero, new Vector3(0.5f, 0.3f, 0.5f), Color.Lerp(bellCol, Color.white, 0.5f));
+                for (int i = 0; i < 6; i++)
+                {
+                    float a = i * 60 * Mathf.Deg2Rad;
+                    Part(c.Root, Frond, bell, new Vector3((i - 2.5f) * 0.12f, -0.08f, -0.15f), new Vector3(150, (i - 2.5f) * 12, 0), new Vector3(0.3f, 1.5f, 0.3f), Color.Lerp(bellCol, Color.white, 0.3f));   // soft tentacles trailing behind
+                }
+                c.Glow = c.Root;
+            }
+            else if (k == Kinds.Glowfish)
+            {
+                var deep = Palette.Hex(0x1E2A44);
+                body = Body(k, deep, 0.3f);
+                Part(c.Root, Sphere, body, Vector3.zero, Vector3.zero, new Vector3(0.75f, 0.65f, 0.9f), deep);
+                c.Tail = Part(c.Root, Fin, body, new Vector3(0, 0, -0.45f), new Vector3(0, 180, 0), new Vector3(0.45f, 0.12f, 0.4f), deep);
+                Part(c.Root, ConeM, body, new Vector3(0, 0.3f, 0.2f), new Vector3(-35, 0, 0), new Vector3(0.03f, 0.03f, 0.5f), deep);
+                var lure = Mats.Bio("glowfish_lure", Color.black, 0, Color.black, 0, 0, 1f);
+                lure.SetColor("_EmissionColor", Palette.Hdr(Palette.Of(Dna.Volt), 4f));
+                Part(c.Root, Sphere, lure, new Vector3(0, 0.55f, 0.55f), Vector3.zero, Vector3.one * 0.16f, Color.white);
+                Part(c.Root, Sphere, eye, new Vector3(0.22f, 0.12f, 0.32f), Vector3.zero, Vector3.one * 0.12f, Color.white);
+                Part(c.Root, Sphere, eye, new Vector3(-0.22f, 0.12f, 0.32f), Vector3.zero, Vector3.one * 0.12f, Color.white);
+            }
+            else if (k == Kinds.KelpPod)
+            {
+                var kelp = Palette.Hex(0x6AC24A);
+                Part(c.Root, Lump, body, Vector3.zero, new Vector3(0, 30, 0), new Vector3(0.6f, 0.5f, 1.1f), kelp);
+                Part(c.Root, Sphere, body, new Vector3(0.18f, 0.12f, 0.2f), Vector3.zero, Vector3.one * 0.3f, Color.Lerp(kelp, Color.white, 0.3f));
+                Part(c.Root, Sphere, body, new Vector3(-0.15f, 0.12f, -0.15f), Vector3.zero, Vector3.one * 0.26f, Color.Lerp(kelp, Color.white, 0.3f));
+                for (int i = 0; i < 3; i++) Part(c.Root, Frond, body, new Vector3(0, 0.05f, -0.3f), new Vector3(70, 180 + (i - 1) * 35, 0), new Vector3(0.8f, 1f, 0.8f), Color.Lerp(kelp, Palette.Hex(0x2A6A2A), 0.3f));
             }
             else if (k == Kinds.Gulper)
             {

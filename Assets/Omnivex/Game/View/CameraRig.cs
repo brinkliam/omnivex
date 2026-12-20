@@ -36,13 +36,15 @@ namespace OMX.Game
 
         /// <summary>Stage zoom (the town is framed wider) times a portrait correction so tablets held upright see as much as wide screens.</summary>
         public float ZoomScale = 1f;
+        /// <summary>A one-off pullback (e.g. outgrowing the micro world) that eases back to normal over a few seconds.</summary>
+        public float Pull;
         /// <summary>A second subject to keep in frame (the boss during its fight). The camera eases toward the pair and pulls back to fit both.</summary>
         public Vector3? FrameAlso;
         public float FrameAlsoRadius;
         float _frameW, _frameDist, _frameDistVel;
         Vector3 _frameFocus;
         float AspectFactor => Cam == null ? 1f : Mathf.Clamp(1.35f / Mathf.Max(0.3f, Cam.aspect), 1f, 1.8f);
-        float DesiredDistance() => (7.5f + SubjectRadius * 10.5f + SightBonus * 4f) * ZoomScale * AspectFactor;
+        float DesiredDistance() => (7.5f + SubjectRadius * 10.5f + SightBonus * 4f) * ZoomScale * AspectFactor * (1 + Pull);
 
         public void Shake(float amount) { if (ShakeEnabled) _trauma = Mathf.Min(1, _trauma + amount); }
         public void Punch(float amount) => _punch = Mathf.Clamp(_punch + amount, -0.4f, 0.4f);
@@ -63,6 +65,7 @@ namespace OMX.Game
         void LateUpdate()
         {
             float dt = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
+            Pull = Mathf.MoveTowards(Pull, 0, dt * 0.1f);
             if (Target != null)
             {
                 _lead = Vector3.Lerp(_lead, Vector3.ClampMagnitude(TargetVelocity * 0.28f, 3f + SubjectRadius), dt * 2.5f);
