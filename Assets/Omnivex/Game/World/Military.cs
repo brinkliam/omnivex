@@ -14,13 +14,15 @@ namespace OMX.Game
         public float Alert { get; private set; }
         public int Stars => Mathf.Clamp(Mathf.FloorToInt(Alert), 0, 5);
         public bool Active;
+        public float Rate = 1f;      // Ascension and Quiet Step scale how fast noise turns into stars
+        public int Layout = 2;       // which force a world fields: streets (2-3) or air and orbit (4-5)
         public float Quiet { get; private set; }   // seconds since the last loud act
         float _spawnT;
         int _lastStars;
         public System.Action<int> OnStarsChanged;
         Rng _rng = new Rng(77);
 
-        public void Begin() { Alert = 0.4f; Quiet = 0; _lastStars = 0; Active = true; }
+        public void Begin(float startAlert = 0.4f) { Alert = startAlert; Quiet = 0; _lastStars = 0; Active = true; }
         public void End() { Active = false; Alert = 0; }
 
         float Gain => Mathf.Max(0.25f, 1f - (Player.Genome?.Current.Stealth ?? 0));
@@ -28,7 +30,7 @@ namespace OMX.Game
         public void Noise(float amount)
         {
             if (!Active || amount <= 0) return;   // zero-noise events (uncredited collapses) must not reset the cool-down
-            Alert = Mathf.Min(5.5f, Alert + amount * Gain);
+            Alert = Mathf.Min(5.5f, Alert + amount * Gain * Rate);
             Quiet = 0;
         }
 
@@ -69,6 +71,14 @@ namespace OMX.Game
                 else if (c.Kind == Kinds.Heli) helis++;
                 else if (c.Kind == Kinds.Tank) tanks++;
                 else if (c.Kind == Kinds.Drone) drones++;
+            }
+            if (Layout >= 4)
+            {
+                // from orbit there are no squad cars: interceptors first, then hunter drones, then (on a planet) siege armour
+                if (stars >= 1 && helis < 1 + stars) { Spawn(Kinds.Heli, 1); return; }
+                if (stars >= 2 && drones < stars * 2) { Spawn(Kinds.Drone, 2); return; }
+                if (Layout == 4 && stars >= 3 && tanks < stars - 2) Spawn(Kinds.Tank, 1, true);
+                return;
             }
             if (stars >= 1 && police < 2 + stars) { Spawn(Kinds.Police, 1); return; }
             if (stars >= 2 && soldiers < (stars - 1) * 4) { Spawn(Kinds.Soldier, 4); return; }

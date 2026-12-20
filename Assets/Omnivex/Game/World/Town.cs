@@ -17,6 +17,7 @@ namespace OMX.Game
         public float CollapseT = -1, ChewFx, Tilt;
         public Vector3 TiltAxis;
         public bool Tree;            // swallowed whole on touch instead of chewed
+        public bool Orb;             // Stage 5 moons and asteroids: swallowed whole like trees, but solid until you are big enough
         public bool KilledByPlayer;  // credited to the player (see StructureCredit): only then does it count or drop biomass
         public StructureCredit Credit;
         public float Fade, FadeShown; // occlusion dither (0 opaque .. ~0.7 see-through)
@@ -28,7 +29,7 @@ namespace OMX.Game
     /// to hide in, and a military base. Every building can be chewed apart in stages once you're big enough;
     /// collapses throw debris, shake the camera and burst into biomass.
     /// </summary>
-    public sealed class Town : WorldBase
+    public sealed partial class Town : WorldBase
     {
         public const float Pitch = 46f, BlockSize = 36f;
         public override float Bound => 158f;
@@ -65,9 +66,10 @@ namespace OMX.Game
             _industrial = new Zone { Name = "Coilworks", Primary = Dna.Volt, Secondary = Dna.Alloy, Tint = Palette.Hex(0x3A3024), Danger = 0.6f };
             _base = new Zone { Name = "Fort Harrow", Primary = Dna.Alloy, Secondary = Dna.Flesh, Tint = Palette.Hex(0x2E3424), Danger = 1f };
             _outskirts = new Zone { Name = "Outskirts", Primary = Dna.Flora, Secondary = Dna.Flesh, Tint = Palette.Hex(0x1A2418), Danger = 0.2f };
+            if (Layout != 2) SetupZones();
 
             _bldMat = Mats.Bio("building", Palette.Hdr(Palette.Hex(0x9FB6FF), 0.25f), 0.35f, Color.black, 0, 0, 0.25f);
-            _bldMat.SetColor("_WindowGlow", Palette.Hdr(Color.white, 2.2f));
+            _bldMat.SetColor("_WindowGlow", Palette.Hdr(Layout == 3 ? Palette.Hex(0xFF8AF0) : Layout == 5 ? Palette.Hex(0xB8D0FF) : Color.white, Layout == 3 ? 2.8f : 2.2f));
             _groundMat = Mats.Bio("townGround", Color.black, 0, Color.black, 0, 0, 0.1f);
             _groundMat.SetColor("_WindowGlow", Palette.Hdr(Color.white, 1.8f));
             _chunkMesh = MeshKit.Box(Palette.Hex(0x8A8796), Palette.Hex(0x4A4856));
@@ -95,7 +97,7 @@ namespace OMX.Game
             BaseCenter = new Vector3(bas.Item1, 0, bas.Item2) * Pitch * 3;
             // the player emerges on the side away from the base
             BuildGround();
-            foreach (var kv in _blocks) BuildBlock(kv.Key.Item1, kv.Key.Item2, kv.Value);
+            foreach (var kv in _blocks) { if (Layout == 2) BuildBlock(kv.Key.Item1, kv.Key.Item2, kv.Value); else BuildLayoutBlock(kv.Key.Item1, kv.Key.Item2, kv.Value); }
             BuildLights();
         }
 
@@ -124,17 +126,26 @@ namespace OMX.Game
         void BuildGround()
         {
             var v = new List<Vector3>(); var c = new List<Color>(); var t = new List<int>(); var n = new List<Vector3>();
-            var asphalt = Palette.Hex(0x1A1C24);
-            MeshKit.AddBox(v, c, t, n, new Vector3(0, -0.5f, 0), new Vector3(Bound * 2 + 60, 1, Bound * 2 + 60), asphalt, asphalt);
+            var asphalt = LayoutFloor;
+            if (Layout != 5) MeshKit.AddBox(v, c, t, n, new Vector3(0, -0.5f, 0), new Vector3(Bound * 2 + 60, 1, Bound * 2 + 60), asphalt, asphalt);
+            else BuildNebula();
             foreach (var kv in _blocks)
             {
                 var ctr = new Vector3(kv.Key.Item1 * Pitch, 0, kv.Key.Item2 * Pitch);
                 var kind = kv.Value;
-                Color top = kind switch
+                Color top = LayoutGround(kind) ?? kind switch
                 {
                     BlockType.Park => Palette.Hex(0x1E3A22), BlockType.Suburb => Palette.Hex(0x243A26), BlockType.Base => Palette.Hex(0x3A3C2E),
                     BlockType.Industrial => Palette.Hex(0x3A342C), BlockType.Plaza => Palette.Hex(0x4A4450), _ => Palette.Hex(0x34343E),
                 };
+                if (Layout >= 4)
+                {
+                    // no streets from orbit: one slab of land (or rock) per block, slightly ragged
+                    if (Layout == 5) continue;   // open space has no floor: the nebula shows through
+                    float g = Pitch - _rng.Range(0f, 4f);
+                    MeshKit.AddBox(v, c, t, n, ctr + new Vector3(0, 0.1f, 0), new Vector3(g, 0.2f, g), top, top);
+                    continue;
+                }
                 MeshKit.AddBox(v, c, t, n, ctr + new Vector3(0, 0.12f, 0), new Vector3(BlockSize + 2, 0.24f, BlockSize + 2), Palette.Hex(0x55545E), Palette.Hex(0x3A3A44));   // kerb
                 MeshKit.AddBox(v, c, t, n, ctr + new Vector3(0, 0.2f, 0), new Vector3(BlockSize - 2, 0.2f, BlockSize - 2), top, top);
                 // lane dashes on the two roads leading east and north from this block
@@ -146,7 +157,7 @@ namespace OMX.Game
                 // streetlights at the corner: pole + glowing head
                 var corner = ctr + new Vector3(BlockSize / 2 + 1.5f, 0, BlockSize / 2 + 1.5f);
                 MeshKit.AddBox(v, c, t, n, corner + new Vector3(0, 3, 0), new Vector3(0.3f, 6, 0.3f), Palette.Hex(0x2A2A30), Palette.Hex(0x2A2A30));
-                MeshKit.AddBox(v, c, t, n, corner + new Vector3(0, 6.1f, 0), new Vector3(1.2f, 0.4f, 1.2f), Palette.Hex(0xFFB45A), Palette.Hex(0xFFB45A), 1f);
+                MeshKit.AddBox(v, c, t, n, corner + new Vector3(0, 6.1f, 0), new Vector3(1.2f, 0.4f, 1.2f), LayoutLamp, LayoutLamp, 1f);
             }
             // outskirts hills ring
             for (int i = 0; i < 64; i++)
@@ -154,7 +165,9 @@ namespace OMX.Game
                 float a = i / 64f * Mathf.PI * 2;
                 var p = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * (Bound + 10);
                 float s = _rng.Range(14f, 26f);
-                MeshKit.AddBox(v, c, t, n, p + new Vector3(0, s * 0.2f, 0), new Vector3(s, s * 0.5f, s), Palette.Hex(0x1C2A1E), Palette.Hex(0x0E1410));
+                if (Layout == 5) continue;   // open space: no hills at the edge, just the dark
+                var hill = Layout == 3 ? Palette.Hex(0x1A1A28) : Layout == 4 ? Palette.Hex(0x0E2E5A) : Palette.Hex(0x1C2A1E);
+                MeshKit.AddBox(v, c, t, n, p + new Vector3(0, s * 0.2f, 0), new Vector3(s, s * 0.5f, s), hill, hill * 0.5f);
             }
             var m = new Mesh { indexFormat = UnityEngine.Rendering.IndexFormat.UInt32, name = "TownGround" };
             m.SetVertices(v); m.SetNormals(n); m.SetColors(c); m.SetTriangles(t, 0); m.RecalculateBounds();
@@ -162,6 +175,17 @@ namespace OMX.Game
             go.AddComponent<MeshFilter>().sharedMesh = m;
             var mr = go.AddComponent<MeshRenderer>(); mr.sharedMaterial = _groundMat;
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        }
+
+        /// <summary>The Hungering Dark's sky: one huge quad of procedural nebula and stars below the play plane.</summary>
+        void BuildNebula()
+        {
+            var go = new GameObject("Nebula"); go.transform.SetParent(transform, false);
+            go.transform.position = new Vector3(0, -3f, 0);
+            go.transform.localScale = new Vector3(Bound * 8, 1, Bound * 8);
+            go.AddComponent<MeshFilter>().sharedMesh = MeshKit.QuadXZ();
+            var mr = go.AddComponent<MeshRenderer>(); mr.sharedMaterial = Mats.Nebula();
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; mr.receiveShadows = false;
         }
 
         void BuildBlock(int i, int j, BlockType type)
@@ -250,7 +274,7 @@ namespace OMX.Game
                 if (((kv.Key.Item1 + kv.Key.Item2) & 1) != 0 || k++ > 9) continue;
                 var go = new GameObject("StreetGlow"); go.transform.SetParent(transform);
                 go.transform.position = new Vector3(kv.Key.Item1 * Pitch + Pitch / 2, 9, kv.Key.Item2 * Pitch + Pitch / 2);
-                var l = go.AddComponent<Light>(); l.type = LightType.Point; l.range = 34; l.intensity = 1.6f; l.color = Palette.Hex(0xFFB45A); l.shadows = LightShadows.None;
+                var l = go.AddComponent<Light>(); l.type = LightType.Point; l.range = 34; l.intensity = 1.6f; l.color = Palette.Hex(0xFFB45A); l.shadows = LightShadows.None; if (Layout != 2) l.color = LayoutLamp;
             }
             var basel = new GameObject("BaseSearchlight"); basel.transform.SetParent(transform);
             basel.transform.position = BaseCenter + Vector3.up * 12;
@@ -267,7 +291,7 @@ namespace OMX.Game
             var p = new Vector2(pos.x, pos.z);
             foreach (var b in Buildings)
             {
-                if (!b.Standing || b.Tree) continue;
+                if (!b.Standing || (b.Tree && !(b.Orb && r < b.Req))) continue;   // orbs are solid until you can swallow them
                 if (Mathf.Abs(p.x - b.C.x) > b.Half.x + r || Mathf.Abs(p.y - b.C.y) > b.Half.y + r) continue;
                 var q = Closest(b, p);
                 var d = p - q;
@@ -295,6 +319,7 @@ namespace OMX.Game
             {
                 if (!b.Standing) continue;
                 if ((Closest(b, p) - p).sqrMagnitude > radius * radius) continue;
+                if (b.Orb) continue;   // moons shrug off everything but the player
                 if (b.Tree) { Fell(b, false, TownRules.TreeSpills(by)); continue; }   // trees the Bastion tramples leave no food
                 Damage(b, dmg, by);
             }

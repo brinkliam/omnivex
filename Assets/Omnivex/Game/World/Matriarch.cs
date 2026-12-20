@@ -16,6 +16,7 @@ namespace OMX.Game
         public PlayerCreature Player; public Ecosystem Eco; public CameraRig Rig; public AudioDirector Audio; public WorldBase Arena;
         public float Hp { get; private set; }
         public float MaxHp { get; private set; } = 1100;
+        public float HealthMul = 1f, DamageTakenMul = 1f;   // Ascension / Boss Bane
         public Vector3 Position => transform.position;
         public float Radius { get; private set; } = 5f;
         public bool Active { get; private set; }
@@ -82,7 +83,7 @@ namespace OMX.Game
         public void Summon(float playerRadius)
         {
             Radius = Mathf.Max(4.5f, playerRadius * 3.2f);
-            MaxHp = 1100; Hp = MaxHp;
+            MaxHp = 1100 * HealthMul; Hp = MaxHp;
             _bellMat.SetFloat("_Dissolve", 0); _coreMat.SetFloat("_Dissolve", 0);
             _pos = new Vector3(0, Arena.HeightAt(0, 0) - Radius, 0);
             transform.position = _pos; transform.localScale = Vector3.one * Radius * 2;
@@ -325,6 +326,7 @@ namespace OMX.Game
         {
             if (!Active || _state == S.Dying || _state == S.Intro) return;
             if (!Exposed && !bite) amount *= 0.3f;
+            amount *= DamageTakenMul;
             int phaseBefore = Phase;
             Hp -= amount;
             _flash = Mathf.Max(_flash, 0.5f);

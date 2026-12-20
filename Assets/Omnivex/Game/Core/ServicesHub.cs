@@ -51,6 +51,11 @@ namespace OMX.Game
         public readonly IPurchaseProvider Purchases;
         public readonly IClock Clock = new SystemClock();
         public readonly ConsentGate Consent;
+        public readonly MonetizationConfig Monetization;
+
+        /// <summary>Set by the OMX.Monetization assembly when the LevelPlay / Unity IAP packages are installed.</summary>
+        public static Func<MonetizationConfig, IAdProvider> RealAdsFactory;
+        public static Func<MonetizationConfig, IPurchaseProvider> RealStoreFactory;
 
         public ServicesHub(IGameplayGate gate)
         {
@@ -67,16 +72,36 @@ namespace OMX.Game
             var remote = Resources.Load<TextAsset>("RemoteConfigDefaults");
             if (remote != null) { try { JsonUtility.FromJsonOverwrite(remote.text, cfg); } catch (Exception ex) { Debug.LogWarning("[OMX] remote config ignored: " + ex.Message); } }
 
-            // Test store only. Real billing (Unity IAP / Google Play Billing) plugs in behind IPurchaseProvider.
-            var store = new TestPurchaseProvider();
-            foreach (var id in Save.testReceipts) store.Seed(new PurchaseReceipt { productId = id, transactionId = "TEST-restored-" + id, validated = true, isTest = true });
-            Purchases = store;
-            Entitlements = new EntitlementStore(cfg.testMode, Analytics);
-            Purchases.Restore(list => { foreach (var r in list) Entitlements.Accept(r); });
+            Monetization = MonetizationConfig.Load();
+            bool android = Application.platform == RuntimePlatform.Android;
 
-            // Test ads only. LevelPlay plugs in behind IAdProvider once the account owner supplies app keys.
+            // Billing: Google Play Billing (Unity IAP) on Android once enabled in OmnivexMonetization.json; the test store elsewhere.
+            if (android && Monetization.realBillingOnAndroid && RealStoreFactory != null)
+            {
+                Purchases = RealStoreFactory(Monetization);
+                Entitlements = new EntitlementStore(false, Analytics);   // real store: test receipts are never honoured
+            }
+            else
+            {
+                var store = new TestPurchaseProvider();
+                foreach (var id in Save.testReceipts) if (!id.StartsWith("tx:")) store.Seed(new PurchaseReceipt { productId = id, transactionId = "TEST-restored-" + id, validated = true, isTest = true });
+                Purchases = store;
+                Entitlements = new EntitlementStore(cfg.testMode, Analytics);
+            }
+            Purchases.Unsolicited += r => { if (r != null && Grant(r.productId, PurchaseResult.Success, r)) Analytics.Track("iap_redelivered", ("product", r.productId)); };
+            Purchases.Initialize(ok =>
+            {
+                if (!ok) Debug.LogWarning("[OMX] Store unavailable: " + Purchases.Name);
+                Purchases.Restore(list => { foreach (var r in list) if (!Products.IsConsumable(r.productId)) Entitlements.Accept(r); ApplyGrants(); });
+            });
+
+            // Ads: LevelPlay on Android once an app key is configured; no ads at all on a keyless device build;
+            // the mock "TEST AD" presenter in the editor and on the web.
             MockAds = new MockAdProvider();
-            Ads = new AdManager(cfg, MockAds, Clock, Entitlements, Analytics, gate);
+            IAdProvider adProvider = MockAds;
+            if (android) adProvider = Monetization.HasLevelPlay && RealAdsFactory != null ? RealAdsFactory(Monetization) : new NoAdsProvider();
+            Ads = new AdManager(cfg, adProvider, Clock, Entitlements, Analytics, gate);
+            Debug.Log($"[OMX] Ads: {adProvider.Name}  ·  Store: {Purchases.Name}");
 
             // Consent gate: no ad SDK init and no analytics until the player has chosen (and UMP/ATT/COPPA agree).
             // Until then the ad manager reports "ads not initialised", so no ads of any kind are shown.
@@ -115,11 +140,65 @@ namespace OMX.Game
             Analytics.Track("iap_tap", ("product", productId));
             Purchases.Purchase(productId, (result, receipt) =>
             {
-                bool ok = (result == PurchaseResult.Success || result == PurchaseResult.AlreadyOwned) && Entitlements.Accept(receipt) | Entitlements.Has(productId);
-                if (ok && receipt != null && receipt.isTest && !Save.testReceipts.Contains(productId)) { Save.testReceipts.Add(productId); Persist(); }
+                bool ok = Grant(productId, result, receipt);
                 Analytics.Track("iap_result", ("product", productId), ("result", result.ToString()));
                 done?.Invoke(ok);
             });
+        }
+
+        /// <summary>Turns a store result into game rewards. Safe to call twice for the same transaction.</summary>
+        bool Grant(string productId, PurchaseResult result, PurchaseReceipt receipt)
+        {
+            bool ok;
+            if (Products.IsConsumable(productId))
+            {
+                // consumables never become entitlements: each validated receipt pays out once
+                ok = result == PurchaseResult.Success && receipt != null && receipt.validated && (!receipt.isTest || Entitlements.TestMode)
+                     && !Save.testReceipts.Contains("tx:" + receipt.transactionId);
+                if (ok)
+                {
+                    Save.essence += Products.EssenceFor(productId);
+                    Save.testReceipts.Add("tx:" + receipt.transactionId);   // remembers consumed transactions (real ones too)
+                    Persist();
+                }
+            }
+            else
+            {
+                ok = (result == PurchaseResult.Success || result == PurchaseResult.AlreadyOwned) && Entitlements.Accept(receipt) | Entitlements.Has(productId);
+                if (ok && receipt != null && receipt.isTest && !Save.testReceipts.Contains(productId)) { Save.testReceipts.Add(productId); Persist(); }
+                if (ok) ApplyGrants();
+            }
+            return ok;
+        }
+
+        public void RestorePurchases(Action done)
+        {
+            Purchases.Restore(list =>
+            {
+                foreach (var r in list) if (!Products.IsConsumable(r.productId)) Entitlements.Accept(r);
+                ApplyGrants();
+                done?.Invoke();
+            });
+        }
+
+        /// <summary>One-time contents of bundles, applied idempotently whenever entitlements change.</summary>
+        public void ApplyGrants()
+        {
+            bool changed = false;
+            if (Entitlements.Has(Products.StarterPack) && !Save.starterGranted)
+            {
+                Save.starterGranted = true;
+                Save.essence += Products.EssenceFor(Products.StarterPack);
+                if (!Save.skins.Contains("hatchling")) Save.skins.Add("hatchling");
+                changed = true;
+            }
+            if (Entitlements.Has(Products.SupporterPack) && !Save.supporter)
+            {
+                Save.supporter = true;
+                if (!Save.skins.Contains("regal")) Save.skins.Add("regal");
+                changed = true;
+            }
+            if (changed) Persist();
         }
     }
 }

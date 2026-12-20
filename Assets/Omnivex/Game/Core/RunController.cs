@@ -11,6 +11,8 @@ namespace OMX.Game
         public bool Cleared, BossKilled;
         public float Biomass, Seconds;
         public int Kills, Evolutions, Essence, Tier, Stage = 1, Buildings;
+        public int Eons, Ascension, Bosses;
+        public bool Daily;
         public string Build;
         public List<string> Mutations = new List<string>();
         public bool Doubled;
@@ -29,10 +31,16 @@ namespace OMX.Game
         public Matriarch Boss; public CameraRig Rig; public AudioDirector Audio; public UIRoot UI; public Projectiles Proj;
         public Town Town; public Military Military; public Bastion Bastion;
         public System.Action<int> OnStageChanged;
-        /// <summary>1 = the tide pool, 2 = Harrowgate.</summary>
+        /// <summary>1 the tide pool, 2 Harrowgate, 3 Kessler Metropolis, 4 Planet Devourer, 5 The Hungering Dark.</summary>
         public int Stage { get; private set; } = 1;
-        public IBoss ActiveBoss => Stage == 2 ? (IBoss)Bastion : Boss;
-        int _buildingsDestroyed;
+        public IBoss ActiveBoss => Stage >= 2 ? (IBoss)Bastion : Boss;
+        /// <summary>Lab, traits, Ascension and the daily mutator folded together for this run.</summary>
+        public RunMods Mods { get; private set; } = new RunMods();
+        public int StartStage { get; private set; } = 1;
+        public bool IsDaily { get; private set; }
+        int _buildingsDestroyed, _bossesThisRun, _stageDashes, _maxStarsThisStage;
+        bool _hurtDuringBoss;
+        float _bossSpawnTime;
         bool _runEnded;   // set once by FinishRun: payout, results and world shutdown happen exactly once
         public RunState State { get; private set; } = RunState.Lair;
         public float RunTime { get; private set; }
@@ -60,8 +68,10 @@ namespace OMX.Game
         {
             Player.OnEvolutionReady += _ => { Fx.I.Ring(Player.transform.position, Palette.Hdr(Palette.Accent, 3f), Player.Radius, Player.Radius * 4, 0.6f); Audio.Play("select", 0.7f, 1.2f); };
             Player.OnAte += OnAte;
-            if (Bootstrap.Dev) Player.DevTally = (src, v) => { if (ActiveBoss.Active) { _devTally.TryGetValue(src, out float t); _devTally[src] = t + v; } };
+            if (Bootstrap.Dev) Player.DevTally = (src, v) => { if (ActiveBoss.Active || Stage >= 3) { _devTally.TryGetValue(src, out float t); _devTally[src] = t + v; } };
             Player.OnDied += OnDied;
+            Player.OnHurt += _ => { if (ActiveBoss.Active) _hurtDuringBoss = true; };
+            Player.OnSecondWind = () => UI.Toast("SECOND WIND", "You refuse to die. Once.", Palette.Accent);
             Eco.OnKilled += c => { Player.Kills++; };
             Boss.OnIntroDone += IntroDone;
             Bastion.OnIntroDone += IntroDone;
@@ -76,11 +86,16 @@ namespace OMX.Game
                 Military.OnBuilding(b);
                 if (b.Tree) return;
                 _buildingsDestroyed++;
+                Track("buildings");
                 Services.Ads.NotifyGameplay();
-                if (_seenThisSave.Add("b:" + b.Kind)) { Services.Save.codex.Add("b:" + b.Kind); UI.Toast(b.Kind.ToUpperInvariant() + " DEVOURED", MutationCatalog.DnaName(b.Dna) + " biomass spills out", Palette.Of(b.Dna)); }
+                if (_seenThisSave.Add("b:" + b.Kind)) { Services.Save.codex.Add("b:" + b.Kind); CodexChanged(); UI.Toast(b.Kind.ToUpperInvariant() + " DEVOURED", MutationCatalog.DnaName(b.Dna) + " biomass spills out", Palette.Of(b.Dna)); }
             };
             Town.Toast = kind => UI.Toast("TOO SOLID", "Grow bigger to break the " + kind, Palette.UiDim);
-            Military.OnStarsChanged = stars => { if (stars > 0 && State == RunState.Playing) UI.Toast(new string('*', stars) + "  ALERT", StarText(stars), Palette.Danger); };
+            Military.OnStarsChanged = stars =>
+            {
+                _maxStarsThisStage = Mathf.Max(_maxStarsThisStage, stars);
+                if (stars > 0 && State == RunState.Playing) UI.Toast(new string('*', stars) + "  ALERT", StarText(stars), Palette.Danger);
+            };
             foreach (var c in Services.Save.codex) _seenThisSave.Add(c);
         }
 
@@ -88,10 +103,12 @@ namespace OMX.Game
 
         bool CanOpenEvolve() => Player.IsAlive && _pacer.CanOpen(Player.Genome.PendingEvolutions, State == RunState.BossIntro, ActiveBoss.Active, _giftPending);
 
-        static string StarText(int s) => s switch
+        string StarText(int s) => Stage switch
         {
-            1 => "Patrol cars are on their way.", 2 => "Rifle squads deployed.", 3 => "Gunships in the air.",
-            4 => "Siege tanks rolling out of Fort Harrow.", _ => "Hunter drones released. Hide or fight.",
+            3 => s switch { 1 => "Enforcer cruisers inbound.", 2 => "Exo-squads deployed.", 3 => "Gunships over the arcologies.", 4 => "Siege tanks rolling in from the docks.", _ => "Hunter drones released. Hide or fight." },
+            4 => s switch { 1 => "Interceptors scrambled.", 2 => "Hunter drone swarms launched.", 3 => "Planetary armour rolling.", 4 => "Every army on the planet is coming.", _ => "Total war. Hide or fight." },
+            5 => s switch { 1 => "Star-warden interceptors inbound.", 2 => "Choir drones swarm.", 3 => "More of them. Always more.", 4 => "The void itself pushes back.", _ => "The Choir is singing your name." },
+            _ => s switch { 1 => "Patrol cars are on their way.", 2 => "Rifle squads deployed.", 3 => "Gunships in the air.", 4 => "Siege tanks rolling out of Fort Harrow.", _ => "Hunter drones released. Hide or fight." },
         };
 
         // ------------------------------------------------------------------ stages
@@ -100,7 +117,7 @@ namespace OMX.Game
         void SetStage(int stage)
         {
             Stage = stage;
-            bool town = stage == 2;
+            bool town = stage >= 2;
             Arena.gameObject.SetActive(!town); Hazards.gameObject.SetActive(!town);
             Town.gameObject.SetActive(town);
             WorldBase world = town ? (WorldBase)Town : Arena;
@@ -111,30 +128,70 @@ namespace OMX.Game
             OnStageChanged?.Invoke(stage);
         }
 
-        void EnterStage2()
+        /// <summary>Biomass multiplier per stage: later worlds are built to the same proportions, so each bite is worth more.</summary>
+        // food is worth more in bigger worlds, but less than the full size ratio: each later stage takes a bit longer than the last
+        static readonly float[] ValueScale = { 1, 1, 1, 3.4f, 9.5f, 28f };
+
+        static readonly string[] StageIntro =
         {
-            Boss.Despawn(); Proj.ClearAll(); Eco.Clear();
+            "", "",
+            "You crawl out of the gutter. The town has never seen anything like you.",
+            "Over the hills, a megacity that never sleeps. It is about to.",
+            "The cities look like mould from up here. The oceans look like soup.",
+            "Nothing left on the planet. Up there, the stars are ripe.",
+        };
+
+        /// <summary>Move into a town-engine world (Harrowgate and everything after it).</summary>
+        void EnterTownStage(int stage)
+        {
+            Boss.Despawn(); Bastion.Despawn(); Proj.ClearAll(); Eco.Clear();
             Town.Clear();
-            Town.Build(Seed);
-            SetStage(2);
-            Player.Genome.Flags.Add("stage2");
+            Town.BuildLayout(Seed + (stage - 2) * 7919, stage);
+            SetStage(stage);
+            Player.Genome.Flags.Add("stage" + stage);
+            // scale the creature into the new world: it arrives at the size it was when it broke out of the pool
+            if (stage >= 3) { Player.SetWorldScale(Player.Genome.Radius / 2.4f); Player.BiomassScale = ValueScale[stage]; }
+            else { Player.SetWorldScale(1f); Player.BiomassScale = 1f; }
             Player.PlaceAt(Town.PlayerStart);
             Player.Heal(1f);
             Rig.Yaw = 0; Rig.Cinematic(Player.transform.position, 20, 0); Rig.SnapToTarget();
-            Eco.SpawningEnabled = true; Eco.PreyTarget = 46;
+            Eco.SpawningEnabled = true; Eco.PreyTarget = Mathf.RoundToInt((stage >= 4 ? 40 : 46) * Mods.PreyMul);
             Eco.Populate(30);
-            Military.Begin();
-            _pacer.Hold();   // carried-over evolutions wait a beat into the town
+            Military.Layout = stage; Military.Rate = Mods.MilitaryRate;
+            Military.Begin(0.4f);   // every world starts unaware: an alerted army is a free buffet for auto-weapons
+            Bastion.Configure(stage); Bastion.HealthMul = Mods.BossHealth; Bastion.DamageTakenMul = Mods.BossDamage;
+            _pacer.Hold();   // carried-over evolutions wait a beat into the new world
             _bossSpawned = false; _bossDone = false; _bossCountdown = -1; _buildingsDestroyed = 0;
+            _stageDashes = Player.Dashes; _maxStarsThisStage = 0;
             State = RunState.Playing;
             Player.Controllable = true;
             UI.ShowHud();
             UI.Flash(Color.white, 1f);
-            UI.BigTitle("STAGE 2 - HARROWGATE", "You crawl out of the gutter. The town has never seen anything like you.", 4.5f);
+            UI.BigTitle("STAGE " + stage + " - " + Stages.Name(stage).ToUpperInvariant(), StageIntro[stage], 4.5f);
             Audio.Play("sting", 1f, 0.6f);
-            if (Services.Save.bestStage < 2) Services.Save.bestStage = 2;
+            if (Services.Save.bestStage < stage) Services.Save.bestStage = stage;
             Services.Persist();
-            Services.Analytics.Track("stage_start", ("stage", "2"), ("t", RunTime.ToString("0")), ("biomass", Player.Genome.BiomassTotal.ToString("0")));
+            Services.Analytics.Track("stage_start", ("stage", stage.ToString()), ("t", RunTime.ToString("0")), ("biomass", Player.Genome.BiomassTotal.ToString("0")));
+        }
+
+        void EnterStage2() => EnterTownStage(2);
+
+        // ------------------------------------------------------------------ progression bookkeeping
+
+        /// <summary>One stat event: lifetime achievements and today's goals both listen.</summary>
+        void Track(string stat, long n = 1)
+        {
+            var s = Services.Save;
+            Achievements.AddStat(s, stat, n);
+            DailyGoals.Track(s, stat, (int)n);
+        }
+
+        void CodexChanged()
+        {
+            var s = Services.Save;
+            Achievements.SetStat(s, "codex", s.codex.Count);
+            int muts = 0; foreach (var c in s.codex) if (c.StartsWith("m:")) muts++;
+            Achievements.SetStat(s, "mutations_seen", muts);
         }
 
         // ------------------------------------------------------------------ dev shortcuts (?dev=1 only, wired in Bootstrap)
@@ -153,12 +210,14 @@ namespace OMX.Game
         /// <summary>F9: straight to Harrowgate at the normal Stage 2 starting size (end of the pool), no Evolve screens.</summary>
         public void DevJumpToStage2()
         {
-            if (Stage != 1 || (State != RunState.Playing && State != RunState.BossIntro)) return;
-            Boss.Despawn();
-            Player.Genome.GrowSilently(Genome.TierThreshold(5), _devRng);
+            if (State != RunState.Playing && State != RunState.BossIntro) return;
+            if (Stage >= Stages.Count) return;
+            int next = Stage + 1;
+            Boss.Despawn(); Bastion.Despawn();
+            Player.Genome.GrowSilently(next == 2 ? Genome.TierThreshold(5) : Stages.StartBiomass[next], _devRng);
             DevSettle();
-            EnterStage2();
-            UI.Toast("DEV: STAGE 2", $"Biomass {Player.Genome.BiomassTotal:0}, {Genome.TierNames[Player.Genome.Tier]}", Palette.Warning);
+            EnterTownStage(next);
+            UI.Toast("DEV: STAGE " + next, $"Biomass {Player.Genome.BiomassTotal:0}, {Genome.TierNames[Player.Genome.Tier]}", Palette.Warning);
         }
 
         /// <summary>F8: start the Bastion fight now at the normal boss-fight size, without queuing evolutions.</summary>
@@ -166,8 +225,8 @@ namespace OMX.Game
         {
             if (State != RunState.Playing) return;
             if (Stage == 1) DevJumpToStage2();
-            if (Stage != 2 || Bastion.Active) return;
-            Player.Genome.GrowSilently(Genome.TierThreshold(8), _devRng);
+            if (Stage < 2 || Bastion.Active) return;
+            Player.Genome.GrowSilently(Stages.BossAt[Stage], _devRng);
             DevSettle();
             _bossCountdown = -1;
             SpawnBoss();
@@ -204,23 +263,37 @@ namespace OMX.Game
             Audio.Intensity = 0;
         }
 
-        public void StartRun()
+        public void StartRun() => StartRun(1, false);
+
+        /// <summary>
+        /// Begin a run. <paramref name="startStage"/> above 1 is Stage Select: the genome regrows to that world's entry size
+        /// (its mutations picked for you) and the run starts there. <paramref name="daily"/> plays today's fixed seed and
+        /// mutator at Ascension 0; clearing its first stage completes the Daily Seed.
+        /// </summary>
+        public void StartRun(int startStage, bool daily)
         {
             var save = Services.Save;
-            Seed = save.seed != 0 ? save.seed : Random.Range(1, 999999);
+            var now = System.DateTime.UtcNow;
+            IsDaily = daily;
+            StartStage = daily ? 1 : Mathf.Clamp(startStage, 1, Mathf.Min(Stages.Count, save.bestStage));
+            Seed = daily ? DailyChallenge.SeedFor(now) : save.seed != 0 ? save.seed : Random.Range(1, 999999);
+            Mods = RunMods.For(save, daily ? 0 : save.ascension, daily ? DailyChallenge.MutatorFor(now).Id : null);
             if (Arena.Seed != Seed) RebuildArena(Seed);
             SetStage(1);
             Eco.Clear(); Proj.ClearAll(); Boss.Despawn(); Bastion.Despawn();
-            _buildingsDestroyed = 0;
+            _buildingsDestroyed = 0; _bossesThisRun = 0; _stageDashes = 0; _maxStarsThisStage = 0;
             var g = new Genome();
-            g.SetBonus(Lab.BonusFor(save));
-            if (save.LabLevel("primer") > 0) g.GrantEvolution();
+            g.SetBonus(Mods.Bonus);
+            for (int i = 0; i < Mods.StartEvolutions; i++) g.GrantEvolution();
+            if (Mods.StartBiomass > 0) g.Feed(Mods.StartBiomass, Dna.Flesh);
             _offerRng = new Rng(Seed * 31 + save.runs);
+            Player.Mods = Mods;
             Player.BeginRun(g);
+            Boss.HealthMul = Mods.BossHealth; Boss.DamageTakenMul = Mods.BossDamage;
             Rig.Yaw = 0; Rig.Target = Player.transform; Rig.SnapToTarget(); Rig.Cinematic(Vector3.zero, 10, 0);
-            Eco.SpawningEnabled = true; Eco.PreyTarget = 58; Eco.PredatorScale = 1;
+            Eco.SpawningEnabled = true; Eco.PreyTarget = Mathf.RoundToInt(58 * Mods.PreyMul); Eco.PredatorScale = Mods.PredatorScale;
             Eco.Populate(34);
-            RerollsLeft = Lab.FreeRerolls(save);
+            RerollsLeft = Mods.FreeRerolls;
             _runEnded = false;
             RevivedThisRun = false; _bossSpawned = false; _bossDone = false; _lastTier = 0; RunTime = 0;
             _evoDelay = g.PendingEvolutions > 0 ? 1.2f : -1; _bossCountdown = -1;
@@ -228,10 +301,28 @@ namespace OMX.Game
             Player.Controllable = true;
             State = RunState.Playing;
             UI.ShowHud(); UI.ResetStickHint();
-            UI.BigTitle("VIRETH TIDEPOOL", "Eat what is smaller. Flee what is not.", 3f);
-            Audio.Play("sting", 0.6f, 1.2f);
-            Services.Analytics.Track("run_start", ("seed", Seed.ToString()), ("run", save.runs.ToString()));
+            Services.Analytics.Track("run_start", ("seed", Seed.ToString()), ("run", save.runs.ToString()), ("stage", StartStage.ToString()),
+                ("asc", (daily ? 0 : save.ascension).ToString()), ("daily", daily ? "1" : "0"));
             Services.Ads.NotifyGameplay();
+            if (StartStage > 1)
+            {
+                // Stage Select: regrow to the world's entry size with auto-picked mutations, then go straight there
+                g.GrowSilently(Stages.StartBiomass[StartStage], _offerRng);
+                Player.Mutated();
+                _lastTier = g.Tier;
+                _evoDelay = -1;
+                EnterTownStage(StartStage);
+                _pacer.Hold();
+                UI.Toast("GENOME RESTORED", $"{g.Evolutions} mutations regrown. {Genome.TierNames[g.Tier]}.", Palette.Accent);
+                return;
+            }
+            if (daily)
+            {
+                var mu = DailyChallenge.MutatorFor(now);
+                UI.BigTitle("DAILY SEED: " + mu.Name.ToUpperInvariant(), mu.Blurb + ". Consume the pool to complete it.", 4f);
+            }
+            else UI.BigTitle("VIRETH TIDEPOOL", save.ascension > 0 ? "Ascension " + save.ascension + ". The pool remembers you." : "Eat what is smaller. Flee what is not.", 3f);
+            Audio.Play("sting", 0.6f, 1.2f);
         }
 
         void RebuildArena(int seed)
@@ -266,11 +357,17 @@ namespace OMX.Game
                     if (_evoDelay >= 0) { _evoDelay -= dt; if (_evoDelay < 0 && CanOpenEvolve()) OpenEvolution(); }
                     else if (CanOpenEvolve()) _evoDelay = 0.6f;
                 }
-                if (!_bossSpawned && tier >= (Stage == 2 ? 8 : 4) && _bossCountdown < 0)
+                if (!_bossSpawned && Player.Genome.BiomassTotal >= Stages.BossAt[Stage] * Mods.BossAtMul && _bossCountdown < 0)
                 {
                     _bossCountdown = 4f;
-                    if (Stage == 2) UI.BigTitle("FORT HARROW OPENS ITS GATES", "Something with legs is marching out of the base.", 3.5f);
-                    else UI.BigTitle("THE TRENCH STIRS", "Something enormous is waking in the centre of the pool.", 3.5f);
+                    switch (Stage)
+                    {
+                        case 2: UI.BigTitle("FORT HARROW OPENS ITS GATES", "Something with legs is marching out of the base.", 3.5f); break;
+                        case 3: UI.BigTitle("AEGIS COMMAND SCRAMBLES", "A war mech the size of a tower is striding out of the hangar.", 3.5f); break;
+                        case 4: UI.BigTitle("THE PLANET FIGHTS BACK", "Its last defence is climbing out of the silos.", 3.5f); break;
+                        case 5: UI.BigTitle("THE STARS GO QUIET", "Something old is singing your name.", 3.5f); break;
+                        default: UI.BigTitle("THE TRENCH STIRS", "Something enormous is waking in the centre of the pool.", 3.5f); break;
+                    }
                     Audio.Play("roar", 0.5f, 0.6f);
                     Rig.Shake(0.4f);
                 }
@@ -279,7 +376,7 @@ namespace OMX.Game
                     _bossCountdown -= dt;
                     if (_bossCountdown < 0) SpawnBoss();
                 }
-                Audio.Intensity = Mathf.MoveTowards(Audio.Intensity, ActiveBoss.Active ? 2 : Mathf.Max(Threat, Stage == 2 ? Mathf.Min(1, Military.Stars * 0.3f) : 0), dt * 0.6f);
+                Audio.Intensity = Mathf.MoveTowards(Audio.Intensity, ActiveBoss.Active ? 2 : Mathf.Max(Threat, Stage >= 2 ? Mathf.Min(1, Military.Stars * 0.3f) : 0), dt * 0.6f);
             }
             if (State == RunState.Dying)
             {
@@ -291,7 +388,7 @@ namespace OMX.Game
                 _clearT += Time.unscaledDeltaTime;
                 float u = Mathf.Clamp01(_clearT / 6f);
                 Rig.Cinematic(Player.transform.position, Mathf.Lerp(20, 170, u * u), 1, Mathf.Lerp(55, 86, u));
-                if (_clearT > 7.5f) { if (Stage == 1) EnterStage2(); else FinishRun(true); }
+                if (_clearT > 7.5f) { if (Stage < Stages.Count) EnterTownStage(Stage + 1); else FinishRun(true); }
             }
         }
 
@@ -329,7 +426,16 @@ namespace OMX.Game
             5 => "Apex of the pool. The rim is within reach.",
             6 => "Houses are snacks. Cars are mints.",
             7 => "The skyline is starting to look edible.",
-            _ => "Harrowgate is yours. Fort Harrow knows it.",
+            8 => "Harrowgate is yours. Fort Harrow knows it.",
+            9 => "Walk-ups crumble when you lean on them.",
+            10 => "Every screen in the city is showing your face.",
+            11 => "The megatowers are just tall snacks now.",
+            12 => "Continents look like crusts of bread.",
+            13 => "Oceans slosh when you turn around.",
+            14 => "The planet is running out of planet.",
+            15 => "Planets drift toward you like crumbs.",
+            16 => "Your shadow is blotting out the sun.",
+            _ => "There is nothing left that is bigger than you.",
         };
 
         // dev only: where the biomass comes from during a boss fight, logged every 5 s (browser console with ?dev=1)
@@ -337,10 +443,10 @@ namespace OMX.Game
         float _devTallyT;
         void DevTallyTick(float dt)
         {
-            if (!ActiveBoss.Active) { _devTally.Clear(); _devTallyT = 0; return; }
+            if (!ActiveBoss.Active && Stage < 3) { _devTally.Clear(); _devTallyT = 0; return; }
             _devTallyT += dt;
             if (_devTallyT < 5f) return;
-            var sb = new System.Text.StringBuilder("[OMX] dev: boss-fight biomass over ").Append(_devTallyT.ToString("0.0")).Append("s:");
+            var sb = new System.Text.StringBuilder("[OMX] dev: stage " + Stage + (ActiveBoss.Active ? " boss" : "") + " biomass over ").Append(_devTallyT.ToString("0.0")).Append("s:");
             float sum = 0;
             foreach (var kv in _devTally) { sb.Append(' ').Append(kv.Key).Append('=').Append(kv.Value.ToString("0")); sum += kv.Value; }
             sb.Append("  total=").Append(sum.ToString("0")).Append("  pending=").Append(Player.Genome.PendingEvolutions);
@@ -351,11 +457,18 @@ namespace OMX.Game
         void OnAte(Critter c, float value)
         {
             Services.Ads.NotifyGameplay();
-            if (Stage == 2) Military.OnAte(c);
+            if (Stage >= 2) Military.OnAte(c);
+            if (c.Kind.Brain != Brain.Morsel && c.Kind.Brain != Brain.Ally)
+            {
+                Track("eat");
+                if (c.Kind == Kinds.Car) Track("cars");
+                if (c.Kind.Military) Track("military");
+            }
             string key = "c:" + c.Kind.Id;
             if (c.Kind.Brain != Brain.Morsel && c.Kind.Brain != Brain.Ally && _seenThisSave.Add(key))
             {
                 Services.Save.codex.Add(key);
+                CodexChanged();
                 UI.Toast("NEW DNA: " + c.Kind.Name.ToUpperInvariant(), MutationCatalog.DnaName(c.Dna) + " strand absorbed", Palette.Of(c.Dna));
             }
         }
@@ -367,11 +480,11 @@ namespace OMX.Game
         void OpenEvolution()
         {
             if (State != RunState.Playing || Player.Genome.PendingEvolutions <= 0) return;   // one Evolve screen at a time
-            _offer = Evolution.Offer(Player.Genome, _offerRng, 3, Lab.RareLuck(Services.Save));
+            _offer = Evolution.Offer(Player.Genome, _offerRng, Mods.OfferCount, Mods.RareLuck);
             foreach (var gift in new[] { ("matriarch_infection", "crown"), ("bastion_core", "reactor") })
                 if (Player.Genome.Flags.Contains(gift.Item1) && Player.Genome.CanTake(MutationCatalog.Get(gift.Item2)) && !_offer.Exists(m => m.Id == gift.Item2))
                 {
-                    if (_offer.Count >= 3) _offer[0] = MutationCatalog.Get(gift.Item2); else _offer.Insert(0, MutationCatalog.Get(gift.Item2));
+                    if (_offer.Count >= Mods.OfferCount) _offer[0] = MutationCatalog.Get(gift.Item2); else _offer.Insert(0, MutationCatalog.Get(gift.Item2));
                 }
             if (_offer.Count == 0)
             {
@@ -406,7 +519,7 @@ namespace OMX.Game
 
         void DoReroll()
         {
-            _offer = Evolution.Offer(Player.Genome, _offerRng, 3, Lab.RareLuck(Services.Save));
+            _offer = Evolution.Offer(Player.Genome, _offerRng, Mods.OfferCount, Mods.RareLuck);
             Audio.Play("click", 0.8f, 0.8f);
             UI.ShowEvolution(_offer, Player.Genome);
             Services.Analytics.Track("evolution_reroll");
@@ -415,7 +528,8 @@ namespace OMX.Game
         public void Choose(MutationDef m)
         {
             if (!Player.Genome.Apply(m.Id)) return;
-            if (!Services.Save.codex.Contains("m:" + m.Id)) Services.Save.codex.Add("m:" + m.Id);
+            if (!Services.Save.codex.Contains("m:" + m.Id)) { Services.Save.codex.Add("m:" + m.Id); CodexChanged(); }
+            Track("evolve");
             Player.Mutated();
             UI.HideEvolution();
             Time.timeScale = 1;
@@ -436,31 +550,51 @@ namespace OMX.Game
 
         // ------------------------------------------------------------------ boss
 
+        static readonly string[] BossHint =
+        {
+            "", "Wait for the slam. When her core opens, bite.",
+            "Dash through the beam and the shockwave. Bite the reactor when it overheats.",
+            "Faster than the Bastion and harder to crack. Dash the beam, bite the open core.",
+            "The planet's last guardian. Every pattern, quicker. Bite when the core glows.",
+            "Its song speeds everything up. Dash through, wait for the open heart, and feast.",
+        };
+
         void SpawnBoss()
         {
             _bossSpawned = true;
-            if (Stage == 2)
+            _hurtDuringBoss = false;
+            _bossSpawnTime = RunTime;
+            if (Stage == 1 && RunTime < 180) Track("fast_boss1");
+            if (Stage >= 2)
             {
-                Bastion.Summon(Mathf.Max(Player.Radius, Player.Genome.Radius));
+                Bastion.Summon(Player.Radius);
                 State = RunState.BossIntro;
                 Player.Controllable = false;
-                UI.BossIntro(Bastion.Title, "Dash through the beam and the shockwave. Bite the reactor when it overheats.");
-                Services.Analytics.Track("boss_start", ("stage", "2"), ("t", RunTime.ToString("0")));
+                UI.BossIntro(Bastion.Title, BossHint[Stage]);
+                Services.Analytics.Track("boss_start", ("stage", Stage.ToString()), ("t", RunTime.ToString("0")));
                 return;
             }
             Eco.ForEachNear(Vector3.zero, 26, (c, d) => { if (c.Kind.Brain != Brain.Ally) { c.Vel = c.Pos.normalized * 14; } });
-            Eco.PreyTarget = 34; Eco.PredatorScale = 0.25f;
+            Eco.PreyTarget = Mathf.RoundToInt(34 * Mods.PreyMul); Eco.PredatorScale = 0.25f * Mods.PredatorScale;
             Boss.Summon(Player.Radius);
             State = RunState.BossIntro;
             Player.Controllable = false;
-            UI.BossIntro(Boss.Title, "Wait for the slam. When her core opens, bite.");
+            UI.BossIntro(Boss.Title, BossHint[1]);
             Services.Analytics.Track("boss_start", ("t", RunTime.ToString("0")), ("biomass", Player.Genome.BiomassTotal.ToString("0")));
+        }
+
+        void BossKilledBookkeeping()
+        {
+            _bossDone = true;
+            _bossesThisRun++;
+            Services.Save.bossKills++;
+            Track("boss");
+            if (!_hurtDuringBoss) Track("flawless_boss");
         }
 
         void OnBossDefeated()
         {
-            _bossDone = true;
-            Services.Save.bossKills++;
+            BossKilledBookkeeping();
             if (!Services.Save.skins.Contains("ember")) { Services.Save.skins.Add("ember"); UI.Toast("SKIN UNLOCKED", "Ember Maw", Palette.Hex(0xFF8A2A)); }
             Player.Genome.Flags.Add("matriarch_infection");
             Player.Genome.GrantEvolution();
@@ -475,19 +609,35 @@ namespace OMX.Game
 
         void OnBastionDefeated()
         {
-            _bossDone = true;
-            Services.Save.bossKills++;
+            BossKilledBookkeeping();
             Military.End();
-            Player.Genome.Flags.Add("bastion_core");
             Player.Genome.GrantEvolution();
-            UI.BigTitle("THE BASTION FALLS", "Its reactor is still warm. You swallow it whole.", 3.5f);
+            switch (Stage)
+            {
+                case 2:
+                    Player.Genome.Flags.Add("bastion_core");
+                    UI.BigTitle("THE BASTION FALLS", "Its reactor is still warm. You swallow it whole.", 3.5f); break;
+                case 3: UI.BigTitle("THE AEGIS MECH FALLS", "Its shield generator fizzes on your tongue.", 3.5f); break;
+                case 4: UI.BigTitle("THE MAGMA TITAN FALLS", "The planet has no one left to send.", 3.5f); break;
+                default: UI.BigTitle("THE CHOIR FALLS SILENT", "Its last note echoes inside you.", 3.5f); break;
+            }
             Audio.Play("sting", 1f, 0.55f);
             UI.Flash(Palette.Warning, 0.8f);
-            Services.Analytics.Track("boss_defeated", ("stage", "2"), ("t", RunTime.ToString("0")));
+            Services.Analytics.Track("boss_defeated", ("stage", Stage.ToString()), ("t", RunTime.ToString("0")));
             Services.Persist();
             _giftPending = true;   // the boss's gift may skip the gap (never during a fight)
             _evoDelay = 3.2f;
         }
+
+        static readonly (string title, string line)[] ClearText =
+        {
+            ("", ""),
+            ("VIRETH TIDEPOOL CONSUMED", "The pool is a puddle in a gutter. Above it, a town of giants waits."),
+            ("HARROWGATE CONSUMED", "The town is rubble. Beyond the hills, a megacity glows."),
+            ("KESSLER CONSUMED", "The city is gone. The planet beneath it trembles."),
+            ("THE WORLD IS EATEN", "Nothing left but the core. Then the stars."),
+            ("THE DARK IS FULL", "You ate the sun. The universe will remember you."),
+        };
 
         void BeginStageClear()
         {
@@ -496,16 +646,45 @@ namespace OMX.Game
             Player.Controllable = false;
             Eco.SpawningEnabled = false;
             UI.ShowHud(false);
-            if (Stage == 1) UI.BigTitle("VIRETH TIDEPOOL CONSUMED", "The pool is a puddle in a gutter. Above it, a town of giants waits.", 6f);
-            else UI.BigTitle("HARROWGATE CONSUMED", "The town is rubble. The sky above it is next. (Stage 3 is in development.)", 6f);
+            UI.BigTitle(ClearText[Stage].title, ClearText[Stage].line, 6f);
             Audio.Intensity = 0;
+            var save = Services.Save;
+            Track("stage_clear");
+            Achievements.SetStat(save, "clear_s" + Stage, 1);
+            if (Player.Dashes == _stageDashes) Track("nodash_clear");
+            if (Stage == 2 && _maxStarsThisStage < 3) Track("stealth_clear");
+            if (Stage + 1 > save.bestStage && Stage < Stages.Count) save.bestStage = Stage + 1;
+            if (IsDaily && Stage == 1)
+            {
+                int pay = DailyChallenge.Complete(save, System.DateTime.UtcNow);
+                if (pay > 0) { Track("daily_seed"); UI.Toast("DAILY SEED COMPLETE", $"+{pay} Essence  ·  streak {save.dailyChallengeStreak}", Palette.Accent); }
+            }
+            if (Stage == Stages.Count && !IsDaily)
+            {
+                _eonsThisRun = Rebirth.OnStage5Clear(save);
+                Achievements.SetStat(save, "ascension", save.ascensionUnlocked);
+                UI.Toast("REBIRTH UNLOCKED", $"+{_eonsThisRun} Eons. Ascension {save.ascensionUnlocked} is open.", Palette.Accent);
+            }
+            Services.Persist();
         }
+
+        int _eonsThisRun;
 
         // ------------------------------------------------------------------ death & results
 
         void OnDied()
         {
             if (_runEnded || State == RunState.Results) return;   // never offer a revive once results are up
+            if (Mods.FreeRevive && !RevivedThisRun)
+            {
+                // Primordial Trait "Eternal": one revive per run without an ad
+                RevivedThisRun = true;
+                Player.Revive(0.5f);
+                Projectiles.I.ClearHostile();
+                UI.Toast("ETERNAL", "You reform from your own remains.", Palette.Accent);
+                Services.Analytics.Track("revive", ("t", RunTime.ToString("0")), ("free", "1"));
+                return;
+            }
             State = RunState.Dying;
             _dyingT = 0;
             Player.Controllable = false;
@@ -551,12 +730,20 @@ namespace OMX.Game
             Rig.Cinematic(Player.transform.position, 20, 0);
             var g = Player.Genome;
             var save = Services.Save;
-            int essence = Payout.Essence(g.BiomassTotal, Player.Kills, g.Evolutions, Stage == 2 || _bossDone, cleared) + (Stage == 2 ? TownRules.StageTwoBonus(_buildingsDestroyed, _bossDone) : 0);
+            int bosses = _bossesThisRun;
+            int asc = IsDaily ? 0 : save.ascension;
+            int essence = Payout2.Essence(g.BiomassTotal, Player.Kills, g.Evolutions, Stage, bosses, cleared, StartStage, asc);
+            if (Stage >= 2) essence += TownRules.StageTwoBonus(_buildingsDestroyed, _bossDone);
+            essence = Mathf.RoundToInt(essence * Mods.EssenceMul);
             var r = new RunResult
             {
                 Cleared = cleared, BossKilled = _bossDone, Biomass = g.BiomassTotal, Seconds = RunTime, Kills = Player.Kills,
                 Evolutions = g.Evolutions, Essence = essence, Tier = g.Tier, Build = g.BuildTitle, Seed = Seed, Stage = Stage, Buildings = _buildingsDestroyed, Abandoned = abandoned,
+                Eons = _eonsThisRun, Ascension = asc, Daily = IsDaily, Bosses = bosses,
             };
+            _eonsThisRun = 0;
+            Track("runs");
+            DailyGoals.Track(save, "biomass_run", (int)g.BiomassTotal);
             foreach (var kv in g.Levels) r.Mutations.Add(MutationCatalog.Get(kv.Key).Name + (kv.Value > 1 ? " " + Roman(kv.Value) : ""));
             LastResult = r;
             save.essence += essence;
@@ -622,7 +809,7 @@ namespace OMX.Game
         {
             Services.Ads.ShowRewarded(Placements.FeedingFrenzy, grant =>
             {
-                Player.FrenzyTime = 90;
+                Player.FrenzyTime = 90 * Mods.FrenzyMul;
                 UI.Toast("FEEDING FRENZY", "+50% biomass for 90 seconds", Palette.Of(Dna.Flesh));
             });
         }

@@ -1,0 +1,21 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;padding:0;background:#05010a;overflow:hidden}
+#fg{position:relative;width:1024px;height:500px;overflow:hidden;font-family:"Segoe UI",Arial,sans-serif;
+background:radial-gradient(ellipse at 30% 55%,#1e3d12 0%,#0c1a10 28%,#12051e 62%,#05010a 100%)}
+.star{position:absolute;background:#fff;border-radius:50%}
+#icon{position:absolute;left:70px;top:70px;width:360px;height:360px;border-radius:72px;box-shadow:0 0 90px 10px rgba(110,255,80,.35)}
+#t{position:absolute;left:480px;top:118px;color:#7dff5a;font-size:84px;font-weight:800;letter-spacing:8px;text-shadow:0 0 30px rgba(110,255,80,.65)}
+#s{position:absolute;left:486px;top:245px;color:#f2e9ff;font-size:38px;font-weight:600;letter-spacing:2px}
+#k{position:absolute;left:488px;top:312px;color:#c9a8ff;font-size:19px;letter-spacing:2px;white-space:nowrap}
+#r{position:absolute;left:488px;top:356px;display:flex;gap:10px}
+.d{width:44px;height:8px;border-radius:4px}
+</style></head><body><div id="fg">
+<img id="icon" src="play_icon_512.png">
+<div id="t">OMNIVEX</div>
+<div id="s">Evolve &amp; Devour</div>
+<div id="k">POND · CITY · METROPOLIS · PLANET · COSMOS</div>
+<div id="r"><div class="d" style="background:#4adfc8"></div><div class="d" style="background:#7dff5a"></div><div class="d" style="background:#ff5aa8"></div><div class="d" style="background:#ffb03a"></div><div class="d" style="background:#9a6aff"></div></div>
+</div><script>
+const f=document.getElementById('fg');let s=7;function r(){s=(s*9301+49297)%233280;return s/233280}
+for(let i=0;i<120;i++){const e=document.createElement('div');e.className='star';const z=r()*2+.6;e.style.cssText=`left:${r()*1024}px;top:${r()*500}px;width:${z}px;height:${z}px;opacity:${.25+r()*.6}`;f.insertBefore(e,f.firstChild)}
+</script></body></html>

@@ -10,7 +10,25 @@ namespace OMX.Core
         public const string SkinCrystalDevourer = "omx_skin_crystal_devourer";
         public const string SkinNuclearTitan = "omx_skin_nuclear_titan";
 
-        public static string Price(string id) => id == RemoveAds ? "$4.99" : "$2.99";
+        public const string StarterPack = "omx_starter_pack";        // once: 1,500 Essence + Golden Hatchling form
+        public const string SupporterPack = "omx_supporter_pack";    // Regal Leviathan form + 2x offline brood
+        public const string EssenceSmall = "omx_essence_small";      // consumables
+        public const string EssenceMedium = "omx_essence_medium";
+        public const string EssenceLarge = "omx_essence_large";
+
+        public static readonly string[] NonConsumables = { RemoveAds, SkinVoidLeviathan, SkinCrystalDevourer, SkinNuclearTitan, StarterPack, SupporterPack };
+        public static readonly string[] Consumables = { EssenceSmall, EssenceMedium, EssenceLarge };
+        public static bool IsConsumable(string id) => Array.IndexOf(Consumables, id) >= 0;
+
+        /// <summary>Essence a product grants when bought (consumable packs, and the Starter Pack's bundle).</summary>
+        public static int EssenceFor(string id) => id == EssenceSmall ? 500 : id == EssenceMedium ? 3000 : id == EssenceLarge ? 7500 : id == StarterPack ? 1500 : 0;
+
+        /// <summary>Fallback price labels; the real store supplies localised prices.</summary>
+        public static string Price(string id) => id switch
+        {
+            RemoveAds => "$3.99", StarterPack => "$2.99", SupporterPack => "$4.99",
+            EssenceSmall => "$0.99", EssenceMedium => "$4.99", EssenceLarge => "$9.99", _ => "$1.99",
+        };
     }
 
     public enum PurchaseResult { Success, Cancelled, Failed, AlreadyOwned, Unavailable }
@@ -32,6 +50,8 @@ namespace OMX.Core
         void Purchase(string productId, Action<PurchaseResult, PurchaseReceipt> done);
         void Restore(Action<List<PurchaseReceipt>> done);
         string PriceLabel(string productId);
+        /// <summary>A purchase delivered with nobody waiting: redelivered after a crash, or bought outside the game.</summary>
+        event Action<PurchaseReceipt> Unsolicited;
     }
 
     /// <summary>
@@ -43,6 +63,7 @@ namespace OMX.Core
     {
         readonly HashSet<string> _owned = new HashSet<string>();
         readonly bool _testMode;
+        public bool TestMode => _testMode;
         readonly AnalyticsService _analytics;
         public event Action OnChanged;
 
@@ -80,9 +101,10 @@ namespace OMX.Core
         public void Purchase(string productId, Action<PurchaseResult, PurchaseReceipt> done)
         {
             if (NextPurchaseCancels) { NextPurchaseCancels = false; done(PurchaseResult.Cancelled, null); return; }
-            foreach (var h in _history) if (h.productId == productId) { done(PurchaseResult.AlreadyOwned, h); return; }
+            if (!Products.IsConsumable(productId))
+                foreach (var h in _history) if (h.productId == productId) { done(PurchaseResult.AlreadyOwned, h); return; }
             var r = new PurchaseReceipt { productId = productId, transactionId = "TEST-" + (++_seq), validated = true, isTest = true };
-            _history.Add(r);
+            if (!Products.IsConsumable(productId)) _history.Add(r);
             done(PurchaseResult.Success, r);
         }
 
@@ -91,5 +113,6 @@ namespace OMX.Core
         public void Seed(PurchaseReceipt r) => _history.Add(r);
 
         public string PriceLabel(string productId) => Products.Price(productId) + " (test)";
+        public event Action<PurchaseReceipt> Unsolicited { add { } remove { } }
     }
 }

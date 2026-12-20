@@ -67,6 +67,18 @@ namespace OMX.Game
             return ps;
         }
 
+        /// <summary>The pond has drifting plankton; towns, cities and planets have none; space has coloured star dust.</summary>
+        public void SetAmbientStage(int stage)
+        {
+            var main = _bubbles.main; var em = _bubbles.emission;
+            if (stage >= 2) { em.enabled = false; _bubbles.Clear(); return; }   // the space sky draws its own stars
+            em.enabled = true;
+            main.startColor = stage >= 5
+                ? new ParticleSystem.MinMaxGradient(Palette.Hdr(Palette.Hex(0xFF5AD0), 1.4f), Palette.Hdr(Palette.Hex(0x5AE0FF), 1.4f))
+                : new ParticleSystem.MinMaxGradient(Palette.Hdr(Palette.Accent, 0.9f), Palette.Hdr(Palette.Hex(0x9FFFE0), 0.4f));
+            if (!_bubbles.isPlaying) _bubbles.Play();
+        }
+
         public void SetAmbientScale(float s)
         {
             var sh = _bubbles.shape; sh.scale = new Vector3(60 * s, 6 * s, 60 * s);

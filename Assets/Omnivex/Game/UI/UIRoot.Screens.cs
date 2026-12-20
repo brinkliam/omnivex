@@ -55,13 +55,16 @@ namespace OMX.Game
             var stats = Box(true); stats.style.marginTop = shortScreen ? 6 : 14; stats.style.flexShrink = 0; stats.style.justifyContent = Justify.Center; stats.style.flexWrap = Wrap.Wrap;
             stats.Add(Chip($"ESSENCE {s.essence}", Palette.Hex(0xFFE04A), 16));
             stats.Add(Spacer(8));
-            stats.Add(Chip($"BEST BIOMASS {s.bestBiomass:0}", Palette.Accent, 16));
+            if (s.eons > 0 || s.stage5Clears > 0) { stats.Add(Chip($"EONS {s.eons}", EonColor, 16)); stats.Add(Spacer(8)); }
+            stats.Add(Chip($"BEST BIOMASS {s.bestBiomass:N0}", Palette.Accent, 16));
             stats.Add(Spacer(8));
-            stats.Add(Chip($"MATRIARCHS {s.bossKills}", Palette.Hex(0xFF9AE0), 16));
+            stats.Add(Chip($"FURTHEST: {(s.stage5Clears > 0 ? "BEYOND THE STARS" : Stages.Name(s.bestStage).ToUpperInvariant())}", Palette.Hex(0xFF9AE0), 16));
             top.Add(stats);
             root.Add(top);
 
             var bottom = Box(); bottom.style.alignItems = Align.Center; bottom.style.flexShrink = 0;
+            var brood = BroodPanel(s);
+            if (brood != null) bottom.Add(brood);
             if (Daily.Claimable(s, DateTime.UtcNow))
             {
                 var gift = Panel(14); gift.style.alignItems = Align.Center; gift.style.marginBottom = 10;
@@ -78,21 +81,25 @@ namespace OMX.Game
                 gift.Add(gr);
                 bottom.Add(gift);
             }
-            var hatch = Btn("HATCH", () => Run.StartRun(), true, 34, 280);
-            hatch.style.paddingTop = shortScreen ? 8 : 18; hatch.style.paddingBottom = shortScreen ? 8 : 18;
+            var hatch = Btn(_pickStage > 1 ? "HATCH AT STAGE " + _pickStage : "HATCH", Hatch, true, shortScreen ? 28 : 34, 280);
+            hatch.style.paddingTop = shortScreen ? 6 : 16; hatch.style.paddingBottom = shortScreen ? 6 : 16;
             bottom.Add(hatch);
+            if (s.bestStage > 1 || s.ascensionUnlocked > 0) bottom.Add(RunOptions(s));
             var frenzy = Btn("HATCH WITH FEEDING FRENZY (AD)", () =>
             {
-                Services.Ads.ShowRewarded(Placements.FeedingFrenzy, g => { Run.StartRun(); Player.FrenzyTime = 90; Toast("FEEDING FRENZY", "+50% biomass for 90 seconds", Palette.Of(Dna.Flesh)); });
+                Services.Ads.ShowRewarded(Placements.FeedingFrenzy, g => { Hatch(); Player.FrenzyTime = 90 * Run.Mods.FrenzyMul; Toast("FEEDING FRENZY", "+50% biomass for 90 seconds", Palette.Of(Dna.Flesh)); });
             }, false, 15);
             SetBtnEnabled(frenzy, Services.Ads.CanShow(Placements.FeedingFrenzy, out _));
             bottom.Add(frenzy);
+            bottom.Add(MetaRow(s));
             var row = Box(true); row.style.flexWrap = Wrap.Wrap; row.style.justifyContent = Justify.Center;
-            row.Add(Btn("GENOME LAB", ShowLab, false, 18));
-            row.Add(Btn("FORMS", ShowSkins, false, 18));
-            row.Add(Btn("SETTINGS", () => ShowSettings(ShowLair), false, 18));
+            row.Add(Btn("GENOME LAB", ShowLab, false, 17));
+            row.Add(Btn("FORMS", ShowSkins, false, 17));
+            row.Add(Btn("SHOP", ShowShop, false, 17));
+            row.Add(Btn("SETTINGS", () => ShowSettings(ShowLair), false, 17));
             bottom.Add(row);
-            bottom.Add(Text("Test build · ads and purchases are simulated, no real money", 13, Palette.UiDim, false, TextAnchor.MiddleCenter));
+            if (Services.Purchases.IsTestStore || Services.Ads.IsTestMode)
+                bottom.Add(Text("Test build · ads and purchases are simulated, no real money", 13, Palette.UiDim, false, TextAnchor.MiddleCenter));
             root.Add(bottom);
         }
 
@@ -124,9 +131,26 @@ namespace OMX.Game
             p.Add(head);
             p.Add(Text("Permanent upgrades carried into every hatchling.", 16, Palette.UiDim));
             var list = new ScrollView(); list.style.flexGrow = 1; list.style.marginTop = 10;
+            int ringShown = 0;
             foreach (var u in Lab.All)
             {
                 int lvl = s.LabLevel(u.Id);
+                bool open = Lab.RingOpen(s, u.Ring);
+                if (u.Ring != ringShown)
+                {
+                    ringShown = u.Ring;
+                    string ringName = u.Ring switch { 1 => "RING I · NUCLEUS", 2 => "RING II · CARAPACE", 3 => "RING III · ENGINE", _ => "RING IV · SINGULARITY" };
+                    var h = Text(open ? ringName : ringName + "  ·  LOCKED: consume " + Stages.Name(u.Ring), 15, open ? Palette.Accent : Palette.UiDim, true);
+                    h.style.marginTop = 6; h.style.marginBottom = 4;
+                    list.Add(h);
+                }
+                if (!open)
+                {
+                    var locked = Box(true); locked.style.marginBottom = 6; locked.style.opacity = 0.5f;
+                    locked.Add(Text($"{u.Name}  ·  {u.Blurb}", 15, Palette.UiDim));
+                    list.Add(locked);
+                    continue;
+                }
                 var row = Box(true); row.style.alignItems = Align.Center; row.style.marginBottom = 8;
                 row.style.backgroundColor = new Color(1, 1, 1, 0.04f); Radius(row, 12); Pad(row, 10);
                 var info = Box(); info.style.flexGrow = 1;
@@ -137,7 +161,7 @@ namespace OMX.Game
                 else
                 {
                     int cost = u.Cost(lvl);
-                    var b = Btn($"{cost}", () => { if (Lab.TryBuy(s, u.Id)) { Services.Persist(); Audio.Play("reward"); Services.Analytics.Track("lab_buy", ("id", u.Id), ("level", (lvl + 1).ToString())); ShowLab(); } else Audio.Play("error"); }, false, 18, 90);
+                    var b = Btn($"{cost}", () => { if (Lab.TryBuy(s, u.Id)) { int ranks = 0; foreach (var k in s.lab) ranks += k.level; Achievements.SetStat(s, "lab_ranks", ranks); Services.Persist(); Audio.Play("reward"); Services.Analytics.Track("lab_buy", ("id", u.Id), ("level", (lvl + 1).ToString())); ShowLab(); } else Audio.Play("error"); }, false, 18, 90);
                     SetBtnEnabled(b, s.essence >= cost);
                     row.Add(b);
                 }
@@ -376,24 +400,30 @@ namespace OMX.Game
             _hud.style.display = DisplayStyle.None;
             var bg = Modal(0.7f);
             var p = Panel(26); p.style.alignItems = Align.Center; p.style.width = Length.Percent(92); p.style.maxWidth = 640;
-            string title = r.Cleared ? (r.Stage == 2 ? "HARROWGATE CONSUMED" : "POOL CONSUMED") : r.Abandoned ? "RUN ENDED" : "DISSOLVED";
-            p.Add(Text(title, 42, r.Cleared ? Palette.Accent : r.Abandoned ? Palette.Ui : Palette.Danger, true, TextAnchor.MiddleCenter));
-            p.Add(Text(r.Stage == 2 ? "Stage 2 - The Monster" : "Stage 1 - The Parasite", 15, Palette.UiDim, false, TextAnchor.MiddleCenter));
+            string title = r.Cleared ? (r.Stage >= Stages.Count ? "THE UNIVERSE IS EATEN" : Stages.Name(r.Stage).ToUpperInvariant() + " CONSUMED") : r.Abandoned ? "RUN ENDED" : "DISSOLVED";
+            var t = Text(title, DeviceInfo.IsPhone ? 32 : 42, r.Cleared ? Palette.Accent : r.Abandoned ? Palette.Ui : Palette.Danger, true, TextAnchor.MiddleCenter);
+            p.Add(t);
+            string sub = $"Stage {r.Stage} - {Stages.Name(r.Stage)}" + (r.Ascension > 0 ? $"  ·  Ascension {r.Ascension}" : "") + (r.Daily ? "  ·  Daily Seed" : "");
+            p.Add(Text(sub, 15, Palette.UiDim, false, TextAnchor.MiddleCenter));
             p.Add(Text(r.Build, 22, Palette.Ui, true, TextAnchor.MiddleCenter));
             p.Add(Spacer(8));
             var grid = Box(true); grid.style.flexWrap = Wrap.Wrap; grid.style.justifyContent = Justify.Center;
             void Stat(string k, string v) { var b = Box(); b.style.alignItems = Align.Center; b.style.width = 130; b.style.marginBottom = 8; b.Add(Text(v, 26, Palette.Ui, true, TextAnchor.MiddleCenter)); b.Add(Text(k, 13, Palette.UiDim, false, TextAnchor.MiddleCenter)); grid.Add(b); }
-            Stat("BIOMASS", r.Biomass.ToString("0"));
+            Stat("BIOMASS", r.Biomass.ToString("N0"));
             Stat("DEVOURED", r.Kills.ToString());
             Stat("EVOLUTIONS", r.Evolutions.ToString());
             Stat("SIZE", Genome.TierNames[r.Tier]);
             Stat("TIME", $"{(int)r.Seconds / 60}:{(int)r.Seconds % 60:00}");
-            if (r.Stage == 2) Stat("TOPPLED", r.Buildings.ToString());
+            if (r.Stage >= 2) Stat("TOPPLED", r.Buildings.ToString());
             else Stat("SEED", r.Seed.ToString());
+            if (r.Bosses > 0) Stat("BOSSES", r.Bosses.ToString());
             p.Add(grid);
             p.Add(Text(r.Mutations.Count > 0 ? string.Join(" · ", r.Mutations) : "No mutations", 14, Palette.UiDim, false, TextAnchor.MiddleCenter));
             p.Add(Spacer(12));
             p.Add(Text($"+{(r.Doubled ? r.Essence * 2 : r.Essence)} ESSENCE", 32, Palette.Hex(0xFFE04A), true, TextAnchor.MiddleCenter));
+            if (r.Eons > 0) p.Add(Text($"+{r.Eons} EONS  ·  Ascension {Services.Save.ascensionUnlocked} unlocked", 20, EonColor, true, TextAnchor.MiddleCenter));
+            int feats = Achievements.CountReady(Services.Save);
+            if (feats > 0) p.Add(Text($"{feats} feat{(feats == 1 ? "" : "s")} ready to claim in the lair", 14, Palette.Accent, false, TextAnchor.MiddleCenter));
             if (!r.Doubled)
             {
                 var d = Btn("DOUBLE IT (WATCH AD)", Run.DoubleEssence, false, 18, 300);

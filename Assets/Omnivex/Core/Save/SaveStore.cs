@@ -103,6 +103,13 @@ namespace OMX.Core
             if (d.testReceipts == null) d.testReceipts = new List<string>();
             if (d.settings == null) d.settings = new SettingsData();
             if (string.IsNullOrEmpty(d.skin)) d.skin = "abyssal";
+            // v2: long-term progression
+            if (d.traits == null) d.traits = new List<string>();
+            if (d.goals == null) d.goals = new List<GoalState>();
+            if (d.stats == null) d.stats = new List<KeyValue>();
+            if (d.achievements == null) d.achievements = new List<string>();
+            if (d.lastSeenUtc == null) d.lastSeenUtc = "";
+            if (fromVersion < 2) { d.startStage = 1; d.ascensionUnlocked = 0; d.ascension = 0; }
             d.version = SaveData.CurrentVersion;
         }
     }

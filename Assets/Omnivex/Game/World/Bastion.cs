@@ -20,7 +20,34 @@ namespace OMX.Game
         public float Radius { get; private set; } = 10;
         public bool Active { get; private set; }
         public Vector3 Position => _pos;
-        public string Title => "THE BASTION";
+        public string Title { get; private set; } = "THE BASTION";
+        public float HealthMul = 1f, DamageTakenMul = 1f;   // Ascension / Boss Bane
+        float _baseHp = 2600, _tempo = 1f, _sizeMul = 2.8f;
+
+        /// <summary>
+        /// Each world sends its own boss with its own body: 2 the Bastion (a four-legged siege walker), 3 the Aegis Mech
+        /// (a two-legged battle mech), 4 the Magma Titan (a molten rock colossus), 5 the Choir (a floating crystal god).
+        /// They share the same readable patterns (beam, barrage, stomp, drones) at a higher tempo with more armour.
+        /// </summary>
+        public void Configure(int stage)
+        {
+            (string title, uint hull, uint rim, uint core, float hp, float tempo, float size) v = stage switch
+            {
+                3 => ("THE AEGIS MECH", 0x2E3A5Au, 0x3AF0FFu, 0x3AF0FFu, 3400f, 1.12f, 3.0f),
+                4 => ("THE MAGMA TITAN", 0x3A2A22u, 0xFF6A1Au, 0xFF8A1Au, 4300f, 1.22f, 3.2f),
+                5 => ("THE CHOIR", 0x2A1450u, 0xB85AFFu, 0x7AFFEAu, 5400f, 1.32f, 3.4f),
+                _ => ("THE BASTION", 0x7A8458u, 0xFFB03Au, 0xFFB03Au, 2600f, 1f, 2.8f),
+            };
+            Title = v.title; _baseHp = v.hp; _tempo = v.tempo; _sizeMul = v.size;
+            Use(stage >= 3 && stage <= 5 ? stage : 2);
+            _coreHot = Palette.Hex(v.core);
+            _armor.SetColor("_BaseColor", Palette.Hex(v.hull));
+            _armor.SetColor("_RimColor", Palette.Hdr(Palette.Hex(v.rim), 1.2f));
+            _armor.SetColor("_GlowColor", Palette.Hdr(Palette.Hex(v.rim), 2f));
+            _core.SetColor("_GlowColor", Palette.Hdr(Palette.Hex(v.core), 4f));
+            _core.SetColor("_RimColor", Palette.Hdr(Palette.Hex(v.core), 2f));
+            if (_light != null) _light.color = Palette.Hex(v.core);
+        }
         public bool Exposed => _state == S.Overheated;
         public int Phase => Hp < MaxHp * 0.5f ? 2 : 1;
         public event Action OnDefeated;
@@ -33,9 +60,26 @@ namespace OMX.Game
         Vector3 _pos;
         float _heading;
         Transform _hull, _turret, _reactor, _plateL, _plateR;
-        readonly Transform[] _legs = new Transform[4];
+        Transform[] _legs = new Transform[4];
+        Vector3 _restL, _restR, _openDir;
+        Color _coreHot = Palette.Warning;
+        float _hover;   // the Choir floats
         Material _armor, _core;
         LineRenderer _beam;
+        Light _light;
+
+        /// <summary>One boss body: the parts the shared patterns animate (turret aims, plates open over the core, legs swing).</summary>
+        sealed class Body { public GameObject Root; public Transform Hull, Turret, Reactor, PlateL, PlateR; public readonly Transform[] Legs = new Transform[4]; public Vector3 RestL, RestR, Open; public float Hover; }
+        readonly Body[] _bodies = new Body[6];
+
+        void Use(int stage)
+        {
+            for (int i = 2; i <= 5; i++) _bodies[i].Root.SetActive(i == stage);
+            var b = _bodies[stage];
+            _hull = b.Hull; _turret = b.Turret; _reactor = b.Reactor; _plateL = b.PlateL; _plateR = b.PlateR; _legs = b.Legs;
+            _restL = b.RestL; _restR = b.RestR; _openDir = b.Open; _hover = b.Hover;
+            _plateL.localPosition = _restL; _plateR.localPosition = _restR;
+        }
 
         public void Build()
         {
@@ -47,34 +91,154 @@ namespace OMX.Game
             _armor.SetColor("_RimColor", Palette.Hdr(Palette.Warning, 1.2f)); _armor.SetFloat("_Rim", 0.9f);
             _core = Mats.BioUnique("bastion_core", Palette.Hdr(Palette.Warning, 2f), 2f, Palette.Hdr(Palette.Warning, 4f), 1f, 0.05f);
             _core.SetColor("_BaseColor", Palette.Hex(0x3A1A0A));
-
-            _hull = Part("Hull", transform, box, _armor, new Vector3(0, 0.9f, 0), new Vector3(1.3f, 0.55f, 1.7f));
-            Part("Deck", _hull, box, _armor, new Vector3(0, 0.6f, -0.1f), new Vector3(0.8f, 0.4f, 0.6f));
-            _turret = new GameObject("Turret").transform; _turret.SetParent(transform, false); _turret.localPosition = new Vector3(0, 1.45f, 0.15f);
-            Part("TurretBody", _turret, box, _armor, Vector3.zero, new Vector3(0.7f, 0.35f, 0.8f));
-            Part("Barrel", _turret, box, _armor, new Vector3(0, 0.02f, 0.85f), new Vector3(0.14f, 0.14f, 1.1f));
-            Part("Barrel2", _turret, box, _armor, new Vector3(0.2f, 0.02f, 0.75f), new Vector3(0.1f, 0.1f, 0.9f));
             var eye = Mats.Bio("bastion_eye", Color.black, 0, Color.black, 0, 0, 1f); eye.SetColor("_EmissionColor", Palette.Hdr(Palette.Danger, 5f));
-            Part("Eye", _turret, sphere, eye, new Vector3(-0.22f, 0.05f, 0.42f), Vector3.one * 0.16f);
-            _reactor = Part("Reactor", transform, sphere, _core, new Vector3(0, 1.1f, -0.85f), Vector3.one * 0.45f);
-            _plateL = Part("PlateL", transform, box, _armor, new Vector3(-0.16f, 1.1f, -0.92f), new Vector3(0.32f, 0.5f, 0.1f));
-            _plateR = Part("PlateR", transform, box, _armor, new Vector3(0.16f, 1.1f, -0.92f), new Vector3(0.32f, 0.5f, 0.1f));
-            for (int i = 0; i < 4; i++)
-            {
-                var pivot = new GameObject("Leg" + i).transform; pivot.SetParent(transform, false);
-                pivot.localPosition = new Vector3(i < 2 ? -0.72f : 0.72f, 0.8f, i % 2 == 0 ? 0.65f : -0.65f);
-                Part("Thigh", pivot, box, _armor, new Vector3(0, -0.15f, 0), new Vector3(0.22f, 0.45f, 0.22f));
-                Part("Shin", pivot, box, _armor, new Vector3(i < 2 ? -0.12f : 0.12f, -0.55f, 0), new Vector3(0.18f, 0.55f, 0.18f));
-                Part("Foot", pivot, box, _armor, new Vector3(i < 2 ? -0.12f : 0.12f, -0.82f, 0.05f), new Vector3(0.34f, 0.1f, 0.42f));
-                _legs[i] = pivot;
-            }
+
+            BuildWalker(box, sphere, eye);
+            BuildMech(box, sphere, eye);
+            BuildTitan(sphere);
+            BuildChoir(sphere);
+            Use(2);
+
             var bgo = new GameObject("Beam"); bgo.transform.SetParent(transform, false);
             _beam = bgo.AddComponent<LineRenderer>();
             _beam.sharedMaterial = Mats.Particle(true, 0.9f, 1); _beam.positionCount = 2; _beam.useWorldSpace = true; _beam.enabled = false;
             _beam.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             var lg = new GameObject("BastionLight"); lg.transform.SetParent(transform, false); lg.transform.localPosition = new Vector3(0, 1.2f, -0.9f);
-            var l = lg.AddComponent<Light>(); l.type = LightType.Point; l.color = Palette.Warning; l.range = 3; l.intensity = 3;
+            _light = lg.AddComponent<Light>(); _light.type = LightType.Point; _light.color = Palette.Warning; _light.range = 3; _light.intensity = 3;
             gameObject.SetActive(false);
+        }
+
+        Body NewBody(int stage)
+        {
+            var b = new Body { Root = new GameObject("Body" + stage) };
+            b.Root.transform.SetParent(transform, false);
+            _bodies[stage] = b;
+            return b;
+        }
+
+        /// <summary>Stage 2, the Bastion: a four-legged siege walker with a twin-barrel turret and a rear reactor.</summary>
+        void BuildWalker(Mesh box, Mesh sphere, Material eye)
+        {
+            var b = NewBody(2); var r = b.Root.transform;
+            b.Hull = Part("Hull", r, box, _armor, new Vector3(0, 0.9f, 0), new Vector3(1.3f, 0.55f, 1.7f));
+            Part("Deck", b.Hull, box, _armor, new Vector3(0, 0.6f, -0.1f), new Vector3(0.8f, 0.4f, 0.6f));
+            b.Turret = new GameObject("Turret").transform; b.Turret.SetParent(r, false); b.Turret.localPosition = new Vector3(0, 1.45f, 0.15f);
+            Part("TurretBody", b.Turret, box, _armor, Vector3.zero, new Vector3(0.7f, 0.35f, 0.8f));
+            Part("Barrel", b.Turret, box, _armor, new Vector3(0, 0.02f, 0.85f), new Vector3(0.14f, 0.14f, 1.1f));
+            Part("Barrel2", b.Turret, box, _armor, new Vector3(0.2f, 0.02f, 0.75f), new Vector3(0.1f, 0.1f, 0.9f));
+            Part("Eye", b.Turret, sphere, eye, new Vector3(-0.22f, 0.05f, 0.42f), Vector3.one * 0.16f);
+            b.Reactor = Part("Reactor", r, sphere, _core, new Vector3(0, 1.1f, -0.85f), Vector3.one * 0.45f);
+            b.RestL = new Vector3(-0.16f, 1.1f, -0.92f); b.RestR = new Vector3(0.16f, 1.1f, -0.92f); b.Open = new Vector3(0.32f, 0, 0);
+            b.PlateL = Part("PlateL", r, box, _armor, b.RestL, new Vector3(0.32f, 0.5f, 0.1f));
+            b.PlateR = Part("PlateR", r, box, _armor, b.RestR, new Vector3(0.32f, 0.5f, 0.1f));
+            for (int i = 0; i < 4; i++)
+            {
+                var pivot = new GameObject("Leg" + i).transform; pivot.SetParent(r, false);
+                pivot.localPosition = new Vector3(i < 2 ? -0.72f : 0.72f, 0.8f, i % 2 == 0 ? 0.65f : -0.65f);
+                Part("Thigh", pivot, box, _armor, new Vector3(0, -0.15f, 0), new Vector3(0.22f, 0.45f, 0.22f));
+                Part("Shin", pivot, box, _armor, new Vector3(i < 2 ? -0.12f : 0.12f, -0.55f, 0), new Vector3(0.18f, 0.55f, 0.18f));
+                Part("Foot", pivot, box, _armor, new Vector3(i < 2 ? -0.12f : 0.12f, -0.82f, 0.05f), new Vector3(0.34f, 0.1f, 0.42f));
+                b.Legs[i] = pivot;
+            }
+        }
+
+        /// <summary>Stage 3, the Aegis Mech: a two-legged battle mech with shoulder cannons, a visor and a chest reactor.</summary>
+        void BuildMech(Mesh box, Mesh sphere, Material eye)
+        {
+            var b = NewBody(3); var r = b.Root.transform;
+            b.Hull = Part("Torso", r, box, _armor, new Vector3(0, 1.75f, 0), new Vector3(1.1f, 0.9f, 0.7f));
+            Part("Waist", r, box, _armor, new Vector3(0, 1.2f, 0), new Vector3(0.6f, 0.3f, 0.45f));
+            Part("Head", r, box, _armor, new Vector3(0, 2.38f, 0.08f), new Vector3(0.38f, 0.28f, 0.4f));
+            Part("Visor", r, box, eye, new Vector3(0, 2.4f, 0.29f), new Vector3(0.3f, 0.07f, 0.04f));
+            b.Turret = new GameObject("Shoulders").transform; b.Turret.SetParent(r, false); b.Turret.localPosition = new Vector3(0, 2.3f, -0.1f);
+            Part("PodL", b.Turret, box, _armor, new Vector3(-0.62f, 0, 0), new Vector3(0.36f, 0.3f, 0.55f));
+            Part("PodR", b.Turret, box, _armor, new Vector3(0.62f, 0, 0), new Vector3(0.36f, 0.3f, 0.55f));
+            Part("CannonL", b.Turret, box, _armor, new Vector3(-0.62f, 0.02f, 0.55f), new Vector3(0.12f, 0.12f, 0.75f));
+            Part("CannonR", b.Turret, box, _armor, new Vector3(0.62f, 0.02f, 0.55f), new Vector3(0.12f, 0.12f, 0.75f));
+            b.Reactor = Part("Reactor", r, sphere, _core, new Vector3(0, 1.8f, 0.3f), Vector3.one * 0.42f);
+            b.RestL = new Vector3(-0.14f, 1.8f, 0.4f); b.RestR = new Vector3(0.14f, 1.8f, 0.4f); b.Open = new Vector3(0.3f, 0, 0);
+            b.PlateL = Part("ChestL", r, box, _armor, b.RestL, new Vector3(0.28f, 0.5f, 0.1f));
+            b.PlateR = Part("ChestR", r, box, _armor, b.RestR, new Vector3(0.28f, 0.5f, 0.1f));
+            // legs in slots 0/1, arms in 2/3: each arm swings against the leg on its own side
+            for (int i = 0; i < 2; i++)
+            {
+                float sx = i == 0 ? -1 : 1;
+                var leg = new GameObject("Leg" + i).transform; leg.SetParent(r, false); leg.localPosition = new Vector3(sx * 0.32f, 1.1f, 0);
+                Part("Thigh", leg, box, _armor, new Vector3(0, -0.3f, 0), new Vector3(0.3f, 0.6f, 0.34f));
+                Part("Shin", leg, box, _armor, new Vector3(0, -0.8f, -0.04f), new Vector3(0.26f, 0.55f, 0.3f));
+                Part("Foot", leg, box, _armor, new Vector3(0, -1.06f, 0.08f), new Vector3(0.36f, 0.1f, 0.6f));
+                b.Legs[i] = leg;
+                var arm = new GameObject("Arm" + i).transform; arm.SetParent(r, false); arm.localPosition = new Vector3(sx * 0.7f, 2.05f, 0);
+                Part("Upper", arm, box, _armor, new Vector3(sx * 0.05f, -0.3f, 0), new Vector3(0.24f, 0.6f, 0.26f));
+                Part("Fist", arm, box, _armor, new Vector3(sx * 0.05f, -0.72f, 0.06f), new Vector3(0.3f, 0.3f, 0.32f));
+                b.Legs[i == 0 ? 2 : 3] = arm;
+            }
+        }
+
+        /// <summary>Stage 4, the Magma Titan: a molten rock colossus with a smoking crater on its back and a lava heart.</summary>
+        void BuildTitan(Mesh sphere)
+        {
+            var b = NewBody(4); var r = b.Root.transform;
+            var rock = MeshKit.Blob(14, 10, Color.white, new Color(0.5f, 0.5f, 0.55f), 0.55f, 7);
+            var spike = MeshKit.Cone(5, Color.white, new Color(0.7f, 0.7f, 0.7f));
+            b.Hull = Part("Body", r, rock, _armor, new Vector3(0, 1.25f, 0), new Vector3(1.7f, 1.2f, 1.9f));
+            Part("Shoulder", r, rock, _armor, new Vector3(0, 1.85f, 0.35f), new Vector3(1.1f, 0.7f, 0.9f));
+            b.Turret = new GameObject("Crater").transform; b.Turret.SetParent(r, false); b.Turret.localPosition = new Vector3(0, 2.05f, -0.2f);
+            Part("Vent", b.Turret, MeshKit.Cone(8, Color.white, new Color(0.6f, 0.6f, 0.6f), 0.45f), _armor, Vector3.zero, new Vector3(0.9f, 0.55f, 0.9f));
+            Part("Lava", b.Turret, sphere, _core, new Vector3(0, 0.45f, 0), new Vector3(0.45f, 0.12f, 0.45f));
+            Part("EyeL", r, sphere, _core, new Vector3(-0.3f, 1.75f, 0.85f), Vector3.one * 0.16f);
+            Part("EyeR", r, sphere, _core, new Vector3(0.3f, 1.75f, 0.85f), Vector3.one * 0.16f);
+            b.Reactor = Part("Heart", r, sphere, _core, new Vector3(0, 1.2f, 0.9f), Vector3.one * 0.5f);
+            b.RestL = new Vector3(-0.2f, 1.2f, 1.02f); b.RestR = new Vector3(0.2f, 1.2f, 1.02f); b.Open = new Vector3(0.42f, 0, 0);
+            b.PlateL = Part("SlabL", r, rock, _armor, b.RestL, new Vector3(0.45f, 0.65f, 0.2f));
+            b.PlateR = Part("SlabR", r, rock, _armor, b.RestR, new Vector3(0.45f, 0.65f, 0.2f));
+            for (int k = 0; k < 5; k++)   // basalt spikes down the back
+            {
+                var s = Part("Spike" + k, r, spike, _armor, new Vector3(0, 1.95f - k * 0.12f, -0.25f - k * 0.3f), new Vector3(0.25f, 0.6f - k * 0.06f, 0.25f));
+                s.localRotation = Quaternion.Euler(-25, 0, 0);
+            }
+            for (int i = 0; i < 4; i++)
+            {
+                var pivot = new GameObject("Leg" + i).transform; pivot.SetParent(r, false);
+                pivot.localPosition = new Vector3(i < 2 ? -0.95f : 0.95f, 1.0f, i % 2 == 0 ? 0.7f : -0.7f);
+                Part("Pillar", pivot, rock, _armor, new Vector3(0, -0.45f, 0), new Vector3(0.55f, 0.95f, 0.55f));
+                Part("Toe", pivot, rock, _armor, new Vector3(0, -0.9f, 0.1f), new Vector3(0.6f, 0.25f, 0.7f));
+                b.Legs[i] = pivot;
+            }
+        }
+
+        /// <summary>Stage 5, the Choir: a floating crystal god. An eye of light behind crystal lids, a crown of shards, trailing tendrils.</summary>
+        void BuildChoir(Mesh sphere)
+        {
+            var b = NewBody(5); var r = b.Root.transform; b.Hover = 1.2f;
+            var shard = MeshKit.Cone(5, Color.white, new Color(0.75f, 0.75f, 0.8f));
+            var lid = MeshKit.Blob(8, 6, Color.white, new Color(0.7f, 0.7f, 0.8f), 0.2f, 3);
+            b.Hull = Part("Shell", r, MeshKit.Blob(10, 8, Color.white, new Color(0.6f, 0.6f, 0.7f), 0.35f, 11), _armor, new Vector3(0, 1.3f, 0), new Vector3(1.4f, 1.0f, 1.4f));
+            b.Reactor = Part("Eye", r, sphere, _core, new Vector3(0, 1.35f, 0.62f), Vector3.one * 0.62f);
+            b.RestL = new Vector3(-0.26f, 1.35f, 0.82f); b.RestR = new Vector3(0.26f, 1.35f, 0.82f); b.Open = new Vector3(0.38f, 0, 0);
+            b.PlateL = Part("LidL", r, lid, _armor, b.RestL, new Vector3(0.36f, 0.75f, 0.16f));
+            b.PlateR = Part("LidR", r, lid, _armor, b.RestR, new Vector3(0.36f, 0.75f, 0.16f));
+            // the crown: a ring of shards that turns toward you like a turret
+            b.Turret = new GameObject("Crown").transform; b.Turret.SetParent(r, false); b.Turret.localPosition = new Vector3(0, 2.05f, 0);
+            for (int k = 0; k < 7; k++)
+            {
+                float a = k / 7f * Mathf.PI * 2;
+                var t = Part("Spire" + k, b.Turret, shard, _armor, new Vector3(Mathf.Sin(a) * 0.55f, 0.1f, Mathf.Cos(a) * 0.55f), new Vector3(0.18f, k == 0 ? 0.9f : 0.6f, 0.18f));
+                t.localRotation = Quaternion.Euler(Mathf.Cos(a) * 18, 0, -Mathf.Sin(a) * 18);
+            }
+            for (int k = 0; k < 10; k++)   // a halo of floating motes
+            {
+                float a = k / 10f * Mathf.PI * 2;
+                Part("Mote" + k, r, sphere, _core, new Vector3(Mathf.Sin(a) * 1.25f, 1.3f + Mathf.Sin(a * 3) * 0.15f, Mathf.Cos(a) * 1.25f), Vector3.one * 0.1f);
+            }
+            for (int i = 0; i < 4; i++)   // crystal tendrils swing like legs
+            {
+                var pivot = new GameObject("Tendril" + i).transform; pivot.SetParent(r, false);
+                pivot.localPosition = new Vector3(i < 2 ? -0.45f : 0.45f, 0.75f, i % 2 == 0 ? 0.35f : -0.35f);
+                var t = Part("Shard", pivot, shard, _armor, new Vector3(0, -0.55f, 0), new Vector3(0.2f, 1.1f, 0.2f));
+                t.localRotation = Quaternion.Euler(180, 0, 0);
+                b.Legs[i] = pivot;
+            }
         }
 
         Transform Part(string n, Transform parent, Mesh m, Material mat, Vector3 p, Vector3 s)
@@ -88,8 +252,8 @@ namespace OMX.Game
 
         public void Summon(float playerRadius)
         {
-            Radius = Mathf.Max(9f, playerRadius * 2.8f);
-            MaxHp = 2600; Hp = MaxHp;
+            Radius = Mathf.Max(9f, playerRadius * _sizeMul);
+            MaxHp = _baseHp * HealthMul; Hp = MaxHp;
             // march in from the direction of Fort Harrow, but start close enough to be on screen within seconds
             var pp = Player.transform.position;
             var toBase = Town.BaseCenter - pp; toBase.y = 0;
@@ -120,7 +284,7 @@ namespace OMX.Game
             float dt = Time.deltaTime;
             if (dt <= 0) return;
             _t += dt; _stateT += dt; _biteCd -= dt; _flash = Mathf.MoveTowards(_flash, 0, dt * 4);
-            float spd = Phase == 2 ? 1.3f : 1f;
+            float spd = (Phase == 2 ? 1.3f : 1f) * _tempo;
             var pp = Player.transform.position;
             var to = pp - _pos; to.y = 0;
             float dist = to.magnitude;
@@ -257,11 +421,12 @@ namespace OMX.Game
                 float swing = walking ? Mathf.Sin(_t * 4 * spd + phase) * 22 : 0;
                 _legs[i].localRotation = Quaternion.Slerp(_legs[i].localRotation, Quaternion.Euler(swing, 0, 0), dt * 8);
             }
-            if (walking && ((int)(_t * 4 * spd / Mathf.PI)) != ((int)((_t - dt) * 4 * spd / Mathf.PI))) { Rig.Shake(0.08f); Fx.I.Burst(_pos, new Color(0.4f, 0.38f, 0.42f, 1), 4, 3, Radius * 0.15f, 0.8f, true); }
+            if (walking && _hover <= 0 && ((int)(_t * 4 * spd / Mathf.PI)) != ((int)((_t - dt) * 4 * spd / Mathf.PI))) { Rig.Shake(0.08f); Fx.I.Burst(_pos, new Color(0.4f, 0.38f, 0.42f, 1), 4, 3, Radius * 0.15f, 0.8f, true); }
             float open = Exposed ? 1 : 0;
-            _plateL.localPosition = Vector3.Lerp(_plateL.localPosition, new Vector3(-0.16f - open * 0.32f, 1.1f, -0.92f), dt * 6);
-            _plateR.localPosition = Vector3.Lerp(_plateR.localPosition, new Vector3(0.16f + open * 0.32f, 1.1f, -0.92f), dt * 6);
-            _core.SetColor("_EmissionColor", Palette.Hdr(Palette.Warning, 0.4f + open * (2f + Mathf.Sin(_t * 12))));
+            _plateL.localPosition = Vector3.Lerp(_plateL.localPosition, _restL - _openDir * open, dt * 6);
+            _plateR.localPosition = Vector3.Lerp(_plateR.localPosition, _restR + _openDir * open, dt * 6);
+            _core.SetColor("_EmissionColor", Palette.Hdr(_coreHot, 0.6f + open * (2f + Mathf.Sin(_t * 12))));
+            if (_hover > 0 && _state != S.StompTele && _state != S.Dying) transform.position = _pos + Vector3.up * Radius * (_hover * 0.2f + Mathf.Sin(_t * 1.6f) * 0.06f);
             _armor.SetFloat("_Flash", _flash);
             _armor.SetFloat("_VeinAmount", 0.45f + (Phase == 2 ? 0.4f : 0));
 
@@ -318,6 +483,7 @@ namespace OMX.Game
         {
             if (!Active || _state == S.Dying || _state == S.Intro) return;
             if (!Exposed && !bite) amount *= 0.25f;
+            amount *= DamageTakenMul;
             int before = Phase;
             Hp -= amount;
             _flash = Mathf.Max(_flash, 0.5f);

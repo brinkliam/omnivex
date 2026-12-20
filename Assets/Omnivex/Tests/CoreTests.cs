@@ -639,7 +639,7 @@ namespace OMX.Tests
         /// <summary>Meta progression: runs needed to finish the Genome Lab at typical essence per run.</summary>
         [Test] public void MetaProgressionSimulation()
         {
-            long total = Lab.TotalCostToMax();
+            long total = Lab.TotalCostToMax(1);   // ring 1 is the stage-1 economy; rings 2-4 are paid for by later stages
             int deathRun = Payout.Essence(110, 120, 8, false, false);
             int clearRun = Payout.Essence(260, 240, 12, true, true);
             Debug.Log($"[sim] lab total {total}, death run {deathRun}, clear run {clearRun}");

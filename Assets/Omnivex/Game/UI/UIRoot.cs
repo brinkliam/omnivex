@@ -274,7 +274,7 @@ namespace OMX.Game
             }
             else _cBossKey = -1;
             // town: alert pips and the district name
-            bool town = Run.Stage == 2;
+            bool town = Run.Stage >= 2;
             _alertBox.style.display = town ? DisplayStyle.Flex : DisplayStyle.None;
             if (town)
             {
@@ -314,6 +314,7 @@ namespace OMX.Game
                 _stickHint.style.left = Mathf.Clamp(o.x - 90, 8, maxLeft); _stickHint.style.top = Mathf.Max(8, o.y - rad - 30);
                 if (active || Player.Velocity.sqrMagnitude > 1f) _hintSeen += Time.unscaledDeltaTime;
                 _stickHint.style.display = _hintSeen < 1.5f ? DisplayStyle.Flex : DisplayStyle.None;
+                if (_stickHint.style.display == DisplayStyle.Flex) { string h = Run.Stage >= 2 ? "DRAG TO MOVE" : "DRAG TO SWIM"; if (_stickHint.text != h) _stickHint.text = h; }
             }
 
             // rare-prey compass (Stalk Eyes)

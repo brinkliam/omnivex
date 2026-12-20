@@ -106,8 +106,8 @@ namespace OMX.Game
             // the lair: the hatchling idles in the shallows while the pool lives around it
             _rig.Target = _player.transform; _rig.SnapToTarget();
             _run.EnterLair();
-            Debug.Log("[OMX] Omnivex ready. Seed " + seed + (_dev ? " (dev keys: F7 heal, F8 Bastion fight, F9 jump to stage 2, F10 grow one tier)" : ""));
-            if (_dev) _ui.SetDevHint("DEV  F7 heal  |  F8 Bastion fight  |  F9 stage 2  |  F10 grow");
+            Debug.Log("[OMX] Omnivex ready. Seed " + seed + (_dev ? " (dev keys: F7 heal, F8 boss fight, F9 next stage, F10 grow one tier)" : ""));
+            if (_dev) _ui.SetDevHint("DEV  F7 heal  |  F8 boss  |  F9 next stage  |  F10 grow");
         }
 
         void BuildLighting()
@@ -135,6 +135,28 @@ namespace OMX.Game
         /// <summary>Stage moods. 1: cold surface light over a teal abyss. 2: Harrowgate at dusk, sodium lamps and lit windows.</summary>
         void ApplyMood(int stage)
         {
+            Fx.I?.SetAmbientStage(stage);
+            if (stage >= 3)
+            {
+                // 3 neon night, 4 orbital daylight over a planet, 5 deep space lit by a distant star
+                (uint sun, float si, Vector3 rot, uint sky, uint eq, uint gnd, uint fog, uint bg, float sat, float exp) m = stage switch
+                {
+                    3 => (0xC8A0FFu, 0.7f, new Vector3(50, 120, 0), 0x40285Au, 0x2A1A40u, 0x100A1Au, 0x1A0E2Au, 0x0E0818u, 16f, 0.3f),
+                    4 => (0xFFF0D8u, 1.15f, new Vector3(58, -60, 0), 0x5A7AA8u, 0x3A4A60u, 0x1A2030u, 0x2A4A7Au, 0x08142Au, 12f, 0.15f),
+                    _ => (0xFFE8C8u, 1.25f, new Vector3(35, 200, 0), 0x241A40u, 0x140E24u, 0x05040Au, 0x05040Cu, 0x020208u, 18f, 0.2f),
+                };
+                _sun.color = Palette.Hex(m.sun); _sun.intensity = m.si;
+                _sun.transform.rotation = Quaternion.Euler(m.rot);
+                RenderSettings.ambientSkyColor = Palette.Hex(m.sky);
+                RenderSettings.ambientEquatorColor = Palette.Hex(m.eq);
+                RenderSettings.ambientGroundColor = Palette.Hex(m.gnd);
+                RenderSettings.fogColor = Palette.Hex(m.fog);
+                Shader.SetGlobalColor("_OMX_AmbSky", Palette.Hex(m.sky));
+                Shader.SetGlobalColor("_OMX_AmbGround", Palette.Hex(m.gnd));
+                _rig.Cam.backgroundColor = Palette.Hex(m.bg);
+                _ca.saturation.value = m.sat; _ca.postExposure.value = m.exp;
+                return;
+            }
             if (stage == 2)
             {
                 _sun.color = Palette.Hex(0xB8C4FF); _sun.intensity = 0.75f;

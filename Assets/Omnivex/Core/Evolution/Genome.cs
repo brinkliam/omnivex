@@ -47,8 +47,9 @@ namespace OMX.Core
         public float NextThreshold => EvolutionThreshold(ThresholdsCrossed + 1);
         public float PrevThreshold => EvolutionThreshold(ThresholdsCrossed);
 
-        public static readonly string[] TierNames = { "Speck", "Mite", "Grub", "Hunter", "Brute", "Apex", "Ravager", "Behemoth", "Colossus" };
-        static readonly float[] TierAt = { 0, 10, 40, 100, 200, 320, 500, 760, 1100 };
+        public static readonly string[] TierNames = { "Speck", "Mite", "Grub", "Hunter", "Brute", "Apex", "Ravager", "Behemoth", "Colossus",
+            "Titan", "Kaiju", "Leviathan", "Worldbreaker", "Planetkiller", "Starving God", "Void Titan", "Star Eater", "Omnivex" };
+        static readonly float[] TierAt = { 0, 10, 40, 100, 200, 320, 500, 760, 1100, 1700, 2700, 4000, 6500, 10500, 16000, 25000, 40000, 58000 };
         public int Tier { get { int t = 0; for (int i = 0; i < TierAt.Length; i++) if (BiomassTotal >= TierAt[i]) t = i; return t; } }
         public static float TierThreshold(int tier) => TierAt[Math.Max(0, Math.Min(TierAt.Length - 1, tier))];
 

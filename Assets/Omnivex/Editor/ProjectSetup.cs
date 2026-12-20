@@ -59,11 +59,11 @@ namespace OMX.EditorTools
                 EditorUtility.SetDirty(a);
             }
 
-            PlayerSettings.companyName = "Omnivex";
+            PlayerSettings.companyName = "Brink Software Solutions";
             PlayerSettings.productName = "Omnivex";
-            PlayerSettings.bundleVersion = "0.1.0";
-            PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Android, "com.omnivex.game");
-            PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.iOS, "com.omnivex.game");
+            PlayerSettings.bundleVersion = AppVersion;
+            PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Android, AndroidPackage);
+            PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.iOS, AndroidPackage);
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.AutoRotation;
             PlayerSettings.allowedAutorotateToPortrait = true;
             PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
@@ -107,15 +107,95 @@ namespace OMX.EditorTools
             if (Application.isBatchMode) EditorApplication.Exit(report.summary.result == UnityEditor.Build.Reporting.BuildResult.Succeeded ? 0 : 1);
         }
 
-        [MenuItem("Omnivex/Build Android (APK)")]
-        public static void BuildAndroid()
+        // ------------------------------------------------------------------ Android / Google Play
+
+        /// <summary>Permanent once the first build is uploaded to Google Play.</summary>
+        public const string AndroidPackage = "com.brinksoftware.omnivex";
+        /// <summary>The upload key lives OUTSIDE the repo (never commit it). See that folder's README.txt.</summary>
+        const string SigningDir = "../omnivex-signing";
+        const string JdkPath = @"C:\Users\brink\Tools\jdk-17.0.21.1+2";
+
+        /// <summary>Sideload/test build: a release-signed APK for the phone (adb install).</summary>
+        [MenuItem("Omnivex/Build Android (APK, test)")]
+        public static void BuildAndroid() => BuildAndroidPlayer(false);
+
+        /// <summary>Google Play upload: a signed Android App Bundle with a fresh version code.</summary>
+        [MenuItem("Omnivex/Build Android (AAB, Play)")]
+        public static void BuildAndroidBundle() => BuildAndroidPlayer(true);
+
+        static void BuildAndroidPlayer(bool bundle)
         {
+            if (Directory.Exists(JdkPath)) UnityEditor.Android.AndroidExternalToolsSettings.jdkRootPath = JdkPath;
             EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Android, BuildTarget.Android);
             Run();
-            EditorUserBuildSettings.buildAppBundle = false;
-            var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions { scenes = new[] { ScenePath }, locationPathName = "Builds/Android/Omnivex.apk", target = BuildTarget.Android });
-            Debug.Log("[OMX] Android build: " + report.summary.result + " " + report.summary.totalSize / (1024 * 1024) + " MB");
+            var android = UnityEditor.Build.NamedBuildTarget.Android;
+            PlayerSettings.SetApplicationIdentifier(android, AndroidPackage);
+            PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel26;   // Android 8.0+: ~97% of active Play devices
+            PlayerSettings.Android.targetSdkVersion = (AndroidSdkVersions)36;               // Google Play's current target-API requirement
+            PlayerSettings.SetScriptingBackend(android, ScriptingImplementation.IL2CPP);
+            PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64 | AndroidArchitecture.ARMv7;   // 64-bit required; ARMv7 keeps old budget phones
+            PlayerSettings.SetManagedStrippingLevel(android, ManagedStrippingLevel.Medium);
+            PlayerSettings.SetIl2CppCodeGeneration(android, UnityEditor.Build.Il2CppCodeGeneration.OptimizeSpeed);
+            PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
+            PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[] { GraphicsDeviceType.Vulkan, GraphicsDeviceType.OpenGLES3 });
+            PlayerSettings.Android.optimizedFramePacing = true;
+            PlayerSettings.Android.renderOutsideSafeArea = true;   // the UI handles the safe area itself
+            PlayerSettings.Android.preferredInstallLocation = AndroidPreferredInstallLocation.Auto;
+            PlayerSettings.Android.forceInternetPermission = true;   // ads and purchases
+            PlayerSettings.bundleVersion = AppVersion;
+            // the version code only goes up: Play rejects an upload that doesn't beat the last one
+            int code = System.Math.Max(PlayerSettings.Android.bundleVersionCode, VersionCodeFloor);
+            if (bundle) code++;
+            PlayerSettings.Android.bundleVersionCode = code;
+
+            IconMaker.Generate();
+            ApplySigning();
+            if (bundle)
+            {
+                var mon = File.Exists("Assets/Omnivex/Resources/OmnivexMonetization.json") ? File.ReadAllText("Assets/Omnivex/Resources/OmnivexMonetization.json") : "";
+                if (!System.Text.RegularExpressions.Regex.IsMatch(mon, "\"realBillingOnAndroid\"\\s*:\\s*true"))
+                    Debug.LogWarning("[OMX] WARNING: realBillingOnAndroid is false. This bundle uses the TEST store (free purchases). Fine for internal testing, NEVER for production.");
+                if (!System.Text.RegularExpressions.Regex.IsMatch(mon, "\"levelPlayAppKeyAndroid\"\\s*:\\s*\"[^\"]+\""))
+                    Debug.LogWarning("[OMX] WARNING: no LevelPlay app key. This bundle shows no ads.");
+            }
+            EditorUserBuildSettings.buildAppBundle = bundle;
+            EditorUserBuildSettings.androidCreateSymbols = bundle ? AndroidCreateSymbols.Public : AndroidCreateSymbols.Disabled;   // Play crash reports
+            Directory.CreateDirectory("Builds/Android");
+            string path = bundle ? $"Builds/Android/Omnivex-{AppVersion}-{code}.aab" : "Builds/Android/Omnivex.apk";
+            var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions { scenes = new[] { ScenePath }, locationPathName = path, target = BuildTarget.Android });
+            bool signed = PlayerSettings.Android.useCustomKeystore;
+            ClearSigning();   // keep the local keystore path out of ProjectSettings (and the public repo); ApplySigning sets it again next build
+            AssetDatabase.SaveAssets();
+            Debug.Log($"[OMX] Android build: {report.summary.result} {(System.IO.File.Exists(path) ? new System.IO.FileInfo(path).Length / (1024 * 1024) : 0)} MB  {path}  versionCode {code}  signed={signed}");
             if (Application.isBatchMode) EditorApplication.Exit(report.summary.result == UnityEditor.Build.Reporting.BuildResult.Succeeded ? 0 : 1);
+        }
+
+        public const string AppVersion = "1.0.0";
+        const int VersionCodeFloor = 1;
+
+        /// <summary>Reads ../omnivex-signing/signing.properties (keystore, alias, password). Without it the build is debug-signed.</summary>
+        static void ApplySigning()
+        {
+            string props = Path.Combine(SigningDir, "signing.properties");
+            if (!File.Exists(props)) { PlayerSettings.Android.useCustomKeystore = false; Debug.LogWarning("[OMX] No signing.properties: debug-signed build (not uploadable to Play)."); return; }
+            var kv = new System.Collections.Generic.Dictionary<string, string>();
+            foreach (var line in File.ReadAllLines(props)) { int i = line.IndexOf('='); if (i > 0) kv[line.Substring(0, i).Trim()] = line.Substring(i + 1).Trim(); }
+            PlayerSettings.Android.useCustomKeystore = true;
+            string ks = kv["keystore"];
+            if (System.Text.RegularExpressions.Regex.IsMatch(ks, "^/[a-zA-Z]/")) ks = ks[1] + ":" + ks.Substring(2);   // Git-Bash style /c/... path
+            if (!Path.IsPathRooted(ks)) ks = Path.GetFullPath(Path.Combine(SigningDir, ks));
+            if (!File.Exists(ks)) throw new FileNotFoundException("[OMX] Upload keystore not found: " + ks);
+            PlayerSettings.Android.keystoreName = ks;
+            PlayerSettings.Android.keystorePass = kv["password"];
+            PlayerSettings.Android.keyaliasName = kv["alias"];
+            PlayerSettings.Android.keyaliasPass = kv["password"];
+        }
+
+        static void ClearSigning()
+        {
+            PlayerSettings.Android.useCustomKeystore = false;
+            PlayerSettings.Android.keystoreName = ""; PlayerSettings.Android.keyaliasName = "";
+            PlayerSettings.Android.keystorePass = ""; PlayerSettings.Android.keyaliasPass = "";
         }
 
         [MenuItem("Omnivex/Build Windows")]

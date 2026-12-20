@@ -59,13 +59,13 @@
 
     const config = {
       arguments: [],
-      dataUrl: "Build/2de931dcae2d6f670679cea5478202db.data.unityweb",
-      frameworkUrl: "Build/000b1c7b6843d2b6b00ebdd4c5bd0e95.framework.js.unityweb",
-      codeUrl: "Build/76c46e835f50a37dece8680b92a45b13.wasm.unityweb",
+      dataUrl: "Build/6d41c64f33e606b0dd256521cf72ead5.data.unityweb",
+      frameworkUrl: "Build/e0e62d924b4e7b381c6fad79bcd0f2a2.framework.js.unityweb",
+      codeUrl: "Build/c76c05c7c0e783b8ac8c39e01d722879.wasm.unityweb",
       streamingAssetsUrl: "StreamingAssets",
-      companyName: "Omnivex",
+      companyName: "Brink Software Solutions",
       productName: "Omnivex",
-      productVersion: "0.1.0",
+      productVersion: "1.0.0",
       showBanner: showBanner,
       // saves and settings persist across visits without manual syncing
       autoSyncPersistentDataPath: true,
@@ -100,7 +100,7 @@
     };
 
     const script = document.createElement("script");
-    script.src = "Build/7b483dc8ae0d0d1c8fd641d3f4a75d8c.loader.js";
+    script.src = "Build/4d8bf2b7e3bad916698e82aa44d5c3bd.loader.js";
     script.onload = () => {
       createUnityInstance(canvas, config, (p) => { document.getElementById("fill").style.width = (100 * p) + "%"; })
         .then((instance) => {

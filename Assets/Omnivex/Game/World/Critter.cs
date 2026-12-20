@@ -89,10 +89,20 @@ namespace OMX.Game
                     Part(c.Root, Sphere, body, new Vector3(Mathf.Cos(a) * 0.5f, 0.05f, Mathf.Sin(a) * 0.5f), Vector3.zero, Vector3.one * 0.22f, Color.white);
                 }
             }
-            else if (k == Kinds.Glimmermite || k == Kinds.Spawnling)
+            else if (k == Kinds.Spawnling)
             {
-                var tint = k == Kinds.Spawnling ? Palette.Accent : col;
-                if (k == Kinds.Spawnling) body = Mats.Bio("critter_spawnling", Palette.Hdr(Palette.Accent, 1.2f), 1f, Palette.Hdr(Palette.Accent, 2.5f), 0.8f, 0.05f, 0.6f, 4f, 6f);
+                // a mini devourer: a glowing blob with a toothy maw, so your brood looks like you in every world (not a fish)
+                body = Mats.Bio("critter_spawnling", Palette.Hdr(Palette.Accent, 1.2f), 1f, Palette.Hdr(Palette.Accent, 2.5f), 0.8f, 0.08f, 0.6f, 4f, 6f);
+                Part(c.Root, Lump, body, Vector3.zero, Vector3.zero, new Vector3(0.95f, 0.8f, 0.95f), Palette.Accent);
+                var maw = Mats.Bio("spawn_maw", Color.black, 0, Color.black, 0, 0, 0.2f);
+                Part(c.Root, Sphere, maw, new Vector3(0, 0.02f, 0.36f), Vector3.zero, new Vector3(0.5f, 0.22f, 0.2f), Palette.Hex(0x3A0A1E));
+                for (int i = 0; i < 5; i++) Part(c.Root, ConeM, maw, new Vector3(-0.2f + i * 0.1f, 0.1f, 0.44f), new Vector3(180, 0, 0), new Vector3(0.06f, 0.1f, 0.06f), Palette.Hex(0xFFF0E0));
+                Part(c.Root, Sphere, eye, new Vector3(0.17f, 0.3f, 0.3f), Vector3.zero, Vector3.one * 0.17f, Color.white);
+                Part(c.Root, Sphere, eye, new Vector3(-0.17f, 0.3f, 0.3f), Vector3.zero, Vector3.one * 0.17f, Color.white);
+            }
+            else if (k == Kinds.Glimmermite)
+            {
+                var tint = col;
                 Part(c.Root, Sphere, body, Vector3.zero, Vector3.zero, new Vector3(0.75f, 0.6f, 1.15f), tint);
                 c.Tail = Part(c.Root, Fin, body, new Vector3(0, 0, -0.5f), new Vector3(0, 180, 0), new Vector3(0.5f, 0.15f, 0.6f), tint);
                 Part(c.Root, Sphere, eye, new Vector3(0.18f, 0.18f, 0.42f), Vector3.zero, Vector3.one * 0.16f, Color.white);
@@ -177,6 +187,33 @@ namespace OMX.Game
                     c.JawL = Part(c.Root, box, red, new Vector3(0.15f, 0.36f, -0.1f), Vector3.zero, new Vector3(0.22f, 0.1f, 0.14f), Color.white);
                     c.JawR = Part(c.Root, box, blue, new Vector3(-0.15f, 0.36f, -0.1f), Vector3.zero, new Vector3(0.22f, 0.1f, 0.14f), Color.white);
                 }
+            }
+            else if (k == Kinds.Dog || k == Kinds.Deer || k == Kinds.Cow)
+            {
+                // a four-legged animal: body, head, legs; deer get antlers, cows get patches
+                var fur = Mats.Bio("fur", Color.black, 0.15f, Color.black, 0, 0, 0.25f);
+                Color hide = k == Kinds.Dog ? Palette.Hex(0xB07A44) : k == Kinds.Deer ? Palette.Hex(0x9A6A3A) : Palette.Hex(0xF2F0EA);
+                float len = k == Kinds.Cow ? 1.25f : k == Kinds.Deer ? 1.1f : 1f;
+                Part(c.Root, Sphere, fur, new Vector3(0, 0.05f, 0), Vector3.zero, new Vector3(0.55f, 0.5f, len), hide);
+                Part(c.Root, Sphere, fur, new Vector3(0, k == Kinds.Deer ? 0.45f : 0.25f, len * 0.55f), Vector3.zero, new Vector3(0.36f, 0.34f, 0.42f), hide);
+                for (int i = 0; i < 4; i++)
+                    Part(c.Root, Boxy, fur, new Vector3(i < 2 ? -0.17f : 0.17f, -0.38f, (i % 2 == 0 ? 0.32f : -0.32f) * len), Vector3.zero, new Vector3(0.1f, k == Kinds.Deer ? 0.55f : 0.4f, 0.1f), Palette.Hex(0x3A2A1E));
+                if (k == Kinds.Cow) { Part(c.Root, Sphere, fur, new Vector3(0.18f, 0.2f, 0.1f), Vector3.zero, new Vector3(0.3f, 0.3f, 0.4f), Palette.Hex(0x1A1A1A)); Part(c.Root, Sphere, fur, new Vector3(-0.2f, 0.12f, -0.35f), Vector3.zero, new Vector3(0.28f, 0.3f, 0.3f), Palette.Hex(0x1A1A1A)); }
+                if (k == Kinds.Deer) { Part(c.Root, ConeM, fur, new Vector3(0.1f, 0.75f, len * 0.5f), new Vector3(0, 0, -20), new Vector3(0.06f, 0.35f, 0.06f), Palette.Hex(0xE0D0B0)); Part(c.Root, ConeM, fur, new Vector3(-0.1f, 0.75f, len * 0.5f), new Vector3(0, 0, 20), new Vector3(0.06f, 0.35f, 0.06f), Palette.Hex(0xE0D0B0)); }
+                if (k == Kinds.Dog) c.Tail = Part(c.Root, Boxy, fur, new Vector3(0, 0.2f, -0.55f), new Vector3(-40, 0, 0), new Vector3(0.08f, 0.08f, 0.35f), hide);
+            }
+            else if (k == Kinds.Planetoid)
+            {
+                var rockM = Mats.Bio("planetoid", Palette.Hdr(Color.white, 0.5f), 0.6f, Color.black, 0, 0, 0.3f);
+                Part(c.Root, Lump, rockM, Vector3.zero, Vector3.zero, Vector3.one, Color.white);
+                Part(c.Root, Sphere, rockM, new Vector3(0, 0, 0), new Vector3(12, 0, 8), new Vector3(1.5f, 0.04f, 1.5f), Palette.Hex(0xE0D0B0));   // a thin ring
+            }
+            else if (k == Kinds.Comet)
+            {
+                var ice = Mats.Bio("comet", Color.black, 0, Color.black, 0, 0, 1f); ice.SetColor("_EmissionColor", Palette.Hdr(Palette.Hex(0x5AD8FF), 0.9f));
+                Part(c.Root, Lump, ice, Vector3.zero, Vector3.zero, Vector3.one * 0.55f, Palette.Hex(0xBFEFFF));
+                var tail = Mats.Bio("comet_tail", Color.black, 0, Color.black, 0, 0, 1f); tail.SetColor("_EmissionColor", Palette.Hdr(Palette.Hex(0x3A9AFF), 0.7f));
+                Part(c.Root, ConeM, tail, new Vector3(0, 0, -1.4f), new Vector3(-90, 0, 0), new Vector3(0.45f, 2.4f, 0.45f), Palette.Hex(0x2A5A9A));
             }
             else if (k == Kinds.Soldier)
             {

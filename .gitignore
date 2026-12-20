@@ -25,3 +25,6 @@
 *.unitypackage
 crashlytics-build.properties
 /Data/
+
+# Unity/Gradle native temp
+.utmp/

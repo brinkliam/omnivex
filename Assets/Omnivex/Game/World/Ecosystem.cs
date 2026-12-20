@@ -99,7 +99,7 @@ namespace OMX.Game
         void Director(float dt)
         {
             if (!SpawningEnabled || Player == null) return;
-            if (Stage == 2) { TownDirector(dt); return; }
+            if (Stage >= 2) { TownDirector(dt); return; }
             _spawnTimer -= dt;
             if (_spawnTimer > 0) return;
             _spawnTimer = 0.12f;
@@ -146,19 +146,57 @@ namespace OMX.Game
             if (_spawnTimer > 0) return;
             _spawnTimer = 0.1f;
             int civ = 0;
-            foreach (var c in Live) if (c.Kind == Kinds.Townsfolk || c.Kind == Kinds.Car) civ++;
+            foreach (var c in Live) if (c.Kind == Kinds.Townsfolk || c.Kind == Kinds.Car || (Stage >= 4 && !c.Kind.Military && c.Kind.Brain != Brain.Morsel && c.Kind.Brain != Brain.Ally)) civ++;
             if (civ >= PreyTarget) return;
             var pos = SpawnPoint();
             SpawnTownsfolk(pos);
         }
 
+        static readonly uint[] Worlds = { 0xE07A3A, 0x3A8AE0, 0x7AD06A, 0xE0C87A, 0xC87AE0, 0x7AE0D8, 0xE05A7A, 0xF0F0FF };
+
         void SpawnTownsfolk(Vector3 pos)
         {
+            // space: small worlds and comets drift between the big bodies
+            if (Stage >= 5) { SpawnSpaceling(pos, Player.Radius); return; }
+            // the planet: herds and packs roam between the cities, sized to you like the pond prey were
+            if (Stage == 4 && _rng.Chance(0.55f)) { SpawnAnimal(pos, Player.Radius); return; }
+            // town and metropolis: people, traffic and the odd stray dog
+            if (_rng.Chance(Stage == 2 ? 0.1f : 0.06f)) { Spawn(Kinds.Dog, pos, Kinds.Dog.Size * _rng.Range(0.85f, 1.15f)); return; }
             var zone = Arena.ZoneAt(pos);
             bool car = zone.Primary == Dna.Alloy || zone.Primary == Dna.Volt ? _rng.Chance(0.6f) : _rng.Chance(0.28f);
             if (car) { Spawn(Kinds.Car, pos, Kinds.Car.Size); return; }
             int n = _rng.Range(2, 5);
             for (int i = 0; i < n; i++) Spawn(Kinds.Townsfolk, pos + new Vector3(_rng.Range(-1.5f, 1.5f), 0, _rng.Range(-1.5f, 1.5f)), Kinds.Townsfolk.Size * _rng.Range(0.9f, 1.15f));
+        }
+
+        /// <summary>Player-relative food that keeps the pond's economy: value comes from size, not a fixed number.</summary>
+        Critter SpawnRelative(CritterKind k, Vector3 pos, float pr)
+        {
+            float r = pr * (_rng.Chance(0.15f) ? _rng.Range(0.75f, 0.9f) : _rng.Range(0.22f, 0.7f));
+            var c = Spawn(k, pos, r);
+            c.Value = 0; c.MaxHp = c.Hp = Mathf.Max(1, 10f * r * r);
+            return c;
+        }
+
+        void SpawnAnimal(Vector3 pos, float pr)
+        {
+            var zone = Arena.ZoneAt(pos);
+            var k = zone.Primary == Dna.Flora || zone.Secondary == Dna.Flora ? (_rng.Chance(0.6f) ? Kinds.Deer : Kinds.Cow) : _rng.Chance(0.25f) ? Kinds.Dog : Kinds.Cow;
+            int herd = k == Kinds.Dog ? 1 : _rng.Range(1, 4);
+            for (int i = 0; i < herd; i++) SpawnRelative(k, pos + new Vector3(_rng.Range(-2f, 2f), 0, _rng.Range(-2f, 2f)) * pr, pr);
+        }
+
+        void SpawnSpaceling(Vector3 pos, float pr)
+        {
+            var c = SpawnRelative(_rng.Chance(0.15f) ? Kinds.Comet : Kinds.Planetoid, pos, pr);
+            if (c.Kind == Kinds.Planetoid)
+            {
+                var rd = c.Renderers[0];
+                rd.GetPropertyBlock(_mpb);
+                _mpb.SetColor("_BaseColor", Palette.Hex(Worlds[_rng.Range(0, Worlds.Length)]));
+                rd.SetPropertyBlock(_mpb);
+                c.Renderers[1].enabled = _rng.Chance(0.35f);   // some have rings
+            }
         }
 
         void SpawnPrey(Vector3 pos, float pr)
@@ -181,7 +219,7 @@ namespace OMX.Game
                 float a = _rng.Range(0, Mathf.PI * 2), d = _rng.Range(2.5f, ViewRadius * 1.5f);
                 var p = pp + new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * d;
                 if (new Vector2(p.x, p.z).magnitude > Arena.Bound - 2) continue;
-                if (Stage == 2) SpawnTownsfolk(p); else SpawnPrey(p, Player.Radius);
+                if (Stage >= 2) SpawnTownsfolk(p); else SpawnPrey(p, Player.Radius);
             }
         }
 

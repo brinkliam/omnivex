@@ -7,7 +7,8 @@ namespace OMX.Game
     public static class Mats
     {
         static readonly Dictionary<string, Material> Cache = new Dictionary<string, Material>();
-        static Shader _bio, _seabed, _glow, _particle;
+        static Shader _bio, _seabed, _glow, _particle, _nebula;
+        public static Material Nebula() => new Material(Find(ref _nebula, "Omnivex/Nebula")) { name = "nebula" };
 
         static Shader Find(ref Shader s, string name)
         {

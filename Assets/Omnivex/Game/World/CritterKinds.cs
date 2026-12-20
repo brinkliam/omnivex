@@ -39,6 +39,14 @@ namespace OMX.Game
         // ---- Stage 2: Harrowgate. Real-world sizes, so you feel yourself outgrow the town.
         public static readonly CritterKind Townsfolk = new CritterKind { Id = "townsfolk", Name = "Townsfolk", Dna = Dna.Flesh, Brain = Brain.Skittish, Speed = 2.6f, Turn = 8, Size = 0.32f, Value = 2.2f, HpPerArea = 20 };
         public static readonly CritterKind Car = new CritterKind { Id = "car", Name = "Car", Dna = Dna.Alloy, Brain = Brain.Skittish, Speed = 5.5f, Turn = 2.6f, Size = 1.05f, Value = 9, HpPerArea = 20 };
+        // animals for the town, metropolis and planet stages (no pond creatures once you leave the pool)
+        public static readonly CritterKind Dog = new CritterKind { Id = "dog", Name = "Dog", Dna = Dna.Flesh, Brain = Brain.Skittish, Speed = 4.2f, Turn = 9, Size = 0.3f, Value = 2.5f, HpPerArea = 20 };
+        public static readonly CritterKind Deer = new CritterKind { Id = "deer", Name = "Deer", Dna = Dna.Flora, Brain = Brain.Skittish, Speed = 5.2f, Turn = 6, Size = 0.55f, Value = 5, HpPerArea = 20 };
+        public static readonly CritterKind Cow = new CritterKind { Id = "cow", Name = "Cow", Dna = Dna.Flesh, Brain = Brain.Skittish, Speed = 1.8f, Turn = 3, Size = 0.75f, Value = 8, HpPerArea = 24 };
+        public static readonly CritterKind[] Animals = { Dog, Deer, Cow };
+        // the Hungering Dark: small worlds and comets drift between the big bodies (sized to you, like the pond prey)
+        public static readonly CritterKind Planetoid = new CritterKind { Id = "planetoid", Name = "Planetoid", Dna = Dna.Mineral, Brain = Brain.Drift, Speed = 0.8f };
+        public static readonly CritterKind Comet = new CritterKind { Id = "comet", Name = "Comet", Dna = Dna.Volt, Brain = Brain.Skittish, Speed = 4.2f, Turn = 3 };
         public static readonly CritterKind Police = new CritterKind { Id = "police", Name = "Patrol Car", Dna = Dna.Alloy, Brain = Brain.Shooter, Speed = 6.5f, Turn = 2.8f, Size = 1.1f, Value = 12, Damage = 7, HpPerArea = 25, Military = true };
         public static readonly CritterKind Soldier = new CritterKind { Id = "soldier", Name = "Rifle Squad", Dna = Dna.Flesh, Brain = Brain.Shooter, Speed = 2.6f, Turn = 6, Size = 0.36f, Value = 4, Damage = 3.5f, HpPerArea = 40, Military = true };
         public static readonly CritterKind Heli = new CritterKind { Id = "heli", Name = "Gunship", Dna = Dna.Alloy, Brain = Brain.Flyer, Speed = 6f, Turn = 1.8f, Size = 1.6f, Value = 40, Damage = 9, HpPerArea = 22, Altitude = 9, EatRatio = 1.1f, Military = true };

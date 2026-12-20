@@ -22,6 +22,17 @@ namespace OMX.Game
         public bool RunEnded;
         public bool Hidden { get; private set; }
         public float FrenzyTime;        // rewarded-ad boost: +50% biomass
+        /// <summary>Stages 3-5: the genome keeps growing but each world is built to the same proportions, so the creature is
+        /// scaled into it (world radius = genome radius / WorldScale) and everything it eats is worth BiomassScale times more.</summary>
+        public float WorldScale { get; private set; } = 1f;
+        public float BiomassScale = 1f;
+        public RunMods Mods = new RunMods();
+        bool _secondWindUsed;
+        public int Dashes;           // lifetime of the run; "clear a stage without dashing" compares it per stage
+        public System.Action OnSecondWind;
+
+        public void SetWorldScale(float s) { WorldScale = Mathf.Max(1f, s); Radius = Genome != null ? Genome.Radius / WorldScale : Radius; }
+        float FeedMul => (FrenzyTime > 0 ? 1.5f : 1f) * BiomassScale * Mods.BiomassMul;
         public Vector3 Velocity { get; private set; }
         public Vector3 MouthPoint => transform.position + transform.forward * Radius * 0.55f;
         public float MouthRadius => Radius * (0.85f + (Genome.Current.Reach - 1f) * 0.55f) * (_dashT > 0 ? 1.25f : 1f);
@@ -52,9 +63,9 @@ namespace OMX.Game
             Genome = g;
             Body.Clear();
             Body.Sync(g, false);
-            Radius = g.Radius;
+            WorldScale = 1f; BiomassScale = 1f; Radius = g.Radius;
             Health = MaxHealth;
-            Kills = 0; FrenzyTime = 0;
+            Kills = 0; Dashes = 0; FrenzyTime = 0; _secondWindUsed = false;
             _vel = Vector3.zero; _dashCd = 0; _invuln = 1.5f;
             transform.position = new Vector3(0, Arena.HeightAt(0, -12) + Radius, -12);
             _heading = 0;
@@ -73,7 +84,7 @@ namespace OMX.Game
         public void Dash()
         {
             if (!Controllable || !IsAlive || _dashCd > 0) return;
-            _dashT = 0.32f; _dashCd = DashCooldownTotal;
+            _dashT = 0.32f; _dashCd = DashCooldownTotal; Dashes++;
             var dir = transform.forward;
             _vel = dir * Speed() * (2.6f + Genome.Current.Dash * 0.3f);
             Audio?.Play("dash", 0.7f, 1f + UnityEngine.Random.Range(-0.05f, 0.05f));
@@ -91,7 +102,7 @@ namespace OMX.Game
             var s = Genome.Current;
 
             // grow toward the genome's size
-            float target = Genome.Radius;
+            float target = Genome.Radius / WorldScale;
             if (target > Radius + 0.001f) { Radius = Mathf.Lerp(Radius, target, 1 - Mathf.Exp(-dt * 4)); }
             transform.localScale = Vector3.one * Radius * 2 * (1 + _growPulse * 0.08f);
             _growPulse = Mathf.MoveTowards(_growPulse, 0, dt * 2);
@@ -298,7 +309,7 @@ namespace OMX.Game
         {
             var k = c.Kind;
             float value = c.Value > 0 ? c.Value : Genome.ValueOf(c.Radius) * (k.Rare ? 3f : 1f);
-            float mult = FrenzyTime > 0 ? 1.5f : 1f;
+            float mult = FeedMul;
             int before = Genome.PendingEvolutions;
             int unlocked = Genome.Feed(value, c.Dna, mult);
             DevTally?.Invoke(k.Brain == Brain.Morsel ? "ichor:" + c.Dna : k.Id, value * mult * Genome.Current.Biomass);
@@ -345,8 +356,8 @@ namespace OMX.Game
         /// <summary>Swallow a piece of scenery (a tree, a building's remains) for biomass.</summary>
         public void Consume(float value, Dna dna, Vector3 at, float bulge)
         {
-            int unlocked = Genome.Feed(value, dna, FrenzyTime > 0 ? 1.5f : 1f);
-            DevTally?.Invoke("scenery", value * Genome.Current.Biomass);
+            int unlocked = Genome.Feed(value, dna, FeedMul);
+            DevTally?.Invoke("scenery", value * FeedMul * Genome.Current.Biomass);
             Fx.I.Absorb(at, MouthPoint, Palette.Hdr(Palette.Of(dna), 2.2f), 8, Radius * 0.4f);
             Body.Swallow(bulge);
             _growPulse = Mathf.Min(1, _growPulse + 0.3f);
@@ -366,8 +377,8 @@ namespace OMX.Game
         public void FeedFromAlly(Critter victim)
         {
             float value = Genome.ValueOf(victim.Radius) * 0.6f;
-            int unlocked = Genome.Feed(value, victim.Dna, FrenzyTime > 0 ? 1.5f : 1f);
-            DevTally?.Invoke("ally", value * Genome.Current.Biomass);
+            int unlocked = Genome.Feed(value, victim.Dna, FeedMul);
+            DevTally?.Invoke("ally", value * FeedMul * Genome.Current.Biomass);
             Fx.I.Absorb(victim.Pos, transform.position, Palette.Hdr(Palette.Accent, 1.5f), 4, victim.Radius);
             OnAte?.Invoke(victim, value);
             if (unlocked > 0) OnEvolutionReady?.Invoke(Genome.PendingEvolutions);
@@ -377,7 +388,7 @@ namespace OMX.Game
         {
             if (RunEnded || !IsAlive || (_invuln > 0 && !ignoreInvuln)) return;
             if (_dashT > 0 && !ignoreInvuln) { Fx.I.Burst(transform.position, Palette.Hdr(Palette.Accent, 2f), 4, 3, Radius * 0.2f, 0.3f); return; }   // dashing slips through
-            float dmg = amount * (1 - Genome.Current.Armor);
+            float dmg = amount * Mods.EnemyDamage * (1 - Genome.Current.Armor);
             Health -= dmg;
             _invuln = 0.45f;
             Body.Hit();
@@ -387,6 +398,14 @@ namespace OMX.Game
             Fx.I.Burst(transform.position, Palette.Hdr(Palette.Danger, 2f), 10, 4, Radius * 0.3f, 0.5f, true);
             Audio?.Play("hurt", 0.8f, 1f + UnityEngine.Random.Range(-0.08f, 0.08f));
             OnHurt?.Invoke(dmg);
+            if (Health <= 0 && Mods.SecondWind && !_secondWindUsed)
+            {
+                // Primordial Trait: survive one killing blow per run
+                _secondWindUsed = true; Health = 1; _invuln = 2f;
+                Fx.I.Ring(transform.position, Palette.Hdr(Palette.Accent, 4f), Radius, Radius * 8, 0.9f);
+                OnSecondWind?.Invoke();
+                return;
+            }
             if (Health <= 0)
             {
                 Health = 0;
@@ -398,7 +417,7 @@ namespace OMX.Game
 
         public void Mutated()
         {
-            Health = Mathf.Min(MaxHealth, Health + MaxHealth * 0.25f);
+            Health = Mathf.Min(MaxHealth, Health + MaxHealth * 0.25f * Mods.EvolveHeal);
             Body.Sync(Genome, true);
             _growPulse = 1;
         }

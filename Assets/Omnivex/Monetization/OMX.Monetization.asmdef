@@ -1,0 +1,17 @@
+{
+    "name": "OMX.Monetization",
+    "rootNamespace": "OMX.Game.Monetization",
+    "references": [
+        "OMX.Core",
+        "OMX.Game",
+        "Unity.LevelPlay",
+        "Unity.Purchasing"
+    ],
+    "includePlatforms": [ "Android", "Editor" ],
+    "excludePlatforms": [],
+    "autoReferenced": false,
+    "versionDefines": [
+        { "name": "com.unity.services.levelplay", "expression": "9.0.0", "define": "OMX_LEVELPLAY" },
+        { "name": "com.unity.purchasing", "expression": "5.0.0", "define": "OMX_IAP" }
+    ]
+}
