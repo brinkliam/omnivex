@@ -47,6 +47,7 @@ namespace OMX.Game
 
         float _heading, _dashT, _dashCd, _invuln, _voltT, _acidT, _sporeT, _growPulse, _stillT, _toxHint, _cannonT, _empT;
         bool _wasDashing;
+        float _meleeCd;   // fight-back bite on bigger hostiles
         public bool Dashing => _dashT > 0;
         Vector3 _vel;
 
@@ -110,7 +111,7 @@ namespace OMX.Game
             // movement
             Vector2 input = Controllable && IsAlive ? InputRouter.I.Move : Vector2.zero;
             var want = new Vector3(input.x, 0, input.y) * Speed();
-            _dashT -= dt; _dashCd -= dt; _invuln -= dt;
+            _dashT -= dt; _dashCd -= dt; _invuln -= dt; _meleeCd -= dt;
             if (_wasDashing && _dashT <= 0 && s.Quake > 0) Quake(s);
             _wasDashing = _dashT > 0;
             if (_dashT <= 0)
@@ -279,6 +280,15 @@ namespace OMX.Game
             float touch = Radius * 0.95f + c.Radius * 0.8f;
             if (dist < touch)
             {
+                // fight back: you always bite hostiles you touch, so bigger predators can be worn down and eaten (dash bites hit twice as hard)
+                if (c.Hostile && !edible && _meleeCd <= 0)
+                {
+                    _meleeCd = Dashing ? 0.2f : 0.4f;
+                    Eco.Damage(c, 16f * Genome.Current.Bite * (0.6f + Radius * 0.5f) * (Dashing ? 2f : 1f));
+                    Body.Swallow(0.25f);
+                    Fx.I.Burst(c.Pos, Palette.Hdr(Palette.Of(c.Dna), 2.2f), 6, 3, 0.15f * Radius, 0.3f);
+                    if (!c.Alive) return;
+                }
                 // bigger hostile things bite
                 if (c.Hostile && !edible && (c.State == 2 || (k.Brain == Brain.Predator && c.Cooldown <= 0)))
                 {

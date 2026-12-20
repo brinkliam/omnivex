@@ -271,7 +271,7 @@ namespace OMX.Game
                 if (key != _cBossKey)
                 {
                     _cBossKey = key;
-                    _bossName.text = boss.Title + (boss.Exposed ? "  -  WEAK POINT OPEN: BITE!" : boss.Phase == 2 ? "  -  ENRAGED" : "");
+                    _bossName.text = boss.Title + (boss.Exposed ? "  -  WEAK POINT OPEN: BITE!" : boss.Phase == 2 ? "  -  ENRAGED  (DASH INTO IT TO BITE)" : "  -  DASH INTO IT TO BITE");
                     _bossName.style.color = boss.Exposed ? Palette.Accent : Palette.Hex(0xFF9AE0);
                 }
                 _bossFill.style.width = Length.Percent(boss.Hp / boss.MaxHp * 100);

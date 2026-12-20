@@ -176,7 +176,7 @@ namespace OMX.Game
                 }
                 case S.Exhausted:
                     _sinkY = Mathf.Lerp(_sinkY, -Radius * 0.35f, dt * 4);
-                    if (_stateT > 3.4f / Mathf.Sqrt(speedMul)) { Go(S.Idle); }
+                    if (_stateT > 5.0f / Mathf.Sqrt(speedMul)) { Go(S.Idle); }
                     break;
                 case S.BroodTele:
                     _flash = Mathf.Abs(Mathf.Sin(_stateT * 8)) * 0.3f;
@@ -305,13 +305,22 @@ namespace OMX.Game
                 if (_biteCd <= 0)
                 {
                     _biteCd = 0.35f;
-                    float dmg = 30 * Player.Genome.Current.Bite * (0.5f + Player.Radius * 0.4f);
+                    float dmg = 45 * Player.Genome.Current.Bite * (0.5f + Player.Radius * 0.4f);
                     Damage(dmg, true);
                     Player.Body.Swallow(0.5f);
                     Fx.I.Absorb(_pos + Vector3.up * Radius * 0.2f, Player.MouthPoint, Palette.Hdr(Palette.Accent, 2.5f), 8, 0.6f);
                     Audio?.Gulp(0.8f, false);
                     Rig.Punch(0.03f);
                 }
+            }
+            else if (Player.Dashing && _biteCd <= 0)
+            {
+                // dash-bite: rams into her armour for 40% damage without getting hurt, then bounces off
+                _biteCd = 0.35f;
+                Damage(18 * Player.Genome.Current.Bite * (0.5f + Player.Radius * 0.4f), true);
+                Fx.I.Burst(_pos + to.normalized * Radius * 0.5f, Palette.Hdr(Palette.Accent, 2.5f), 10, 4, 0.2f * Player.Radius, 0.4f);
+                Audio?.Gulp(0.6f, false);
+                Player.transform.position += to.normalized * (reach - d);
             }
             else
             {
@@ -325,7 +334,7 @@ namespace OMX.Game
         public void Damage(float amount, bool bite = false)
         {
             if (!Active || _state == S.Dying || _state == S.Intro) return;
-            if (!Exposed && !bite) amount *= 0.3f;
+            if (!Exposed && !bite) amount *= 0.6f;
             amount *= DamageTakenMul;
             int phaseBefore = Phase;
             Hp -= amount;
