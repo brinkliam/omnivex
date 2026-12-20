@@ -156,7 +156,7 @@ namespace OMX.EditorTools
                 if (!System.Text.RegularExpressions.Regex.IsMatch(mon, "\"realBillingOnAndroid\"\\s*:\\s*true"))
                     Debug.LogWarning("[OMX] WARNING: realBillingOnAndroid is false. This bundle uses the TEST store (free purchases). Fine for internal testing, NEVER for production.");
                 if (!System.Text.RegularExpressions.Regex.IsMatch(mon, "\"levelPlayAppKeyAndroid\"\\s*:\\s*\"[^\"]+\""))
-                    Debug.LogWarning("[OMX] WARNING: no LevelPlay app key. This bundle shows no ads.");
+                    Debug.LogWarning("[OMX] WARNING: no LevelPlay app key. This bundle shows SIMULATED test ads (rewards for free, no revenue). Add the key before production.");
             }
             EditorUserBuildSettings.buildAppBundle = bundle;
             EditorUserBuildSettings.androidCreateSymbols = bundle ? AndroidCreateSymbols.Public : AndroidCreateSymbols.Disabled;   // Play crash reports

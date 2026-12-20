@@ -121,6 +121,14 @@ namespace OMX.Core
             return true;
         }
 
+        /// <summary>How many upgrades the player could buy right now (drives the "spend your Essence" hints).</summary>
+        public static int Affordable(SaveData s)
+        {
+            int n = 0;
+            foreach (var u in All) { int l = s.LabLevel(u.Id); if (l < u.MaxLevel && RingOpen(s, u.Ring) && s.essence >= u.Cost(l)) n++; }
+            return n;
+        }
+
         public static long TotalCostToMax(int ring = 0)
         {
             long t = 0; foreach (var u in All) if (ring == 0 || u.Ring == ring) for (int l = 0; l < u.MaxLevel; l++) t += u.Cost(l);

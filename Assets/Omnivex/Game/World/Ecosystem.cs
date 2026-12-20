@@ -20,6 +20,8 @@ namespace OMX.Game
         float _spawnTimer, _gulperTimer = 40f;
         public bool SpawningEnabled = true;
         public float PreyTarget = 58, PredatorScale = 1f;
+        /// <summary>Seconds at the start of a pond run during which predators and lancers ignore you (time to learn the controls).</summary>
+        public float PredatorGrace;
         public int Stage = 1;
         static readonly uint[] Clothes = { 0xD4574A, 0x4A7AD4, 0xE0C04A, 0x5AB46A, 0xB45AD4, 0xE08A4A, 0xDADADA };
         static readonly uint[] Paints = { 0xC23A3A, 0x3A6AC2, 0xE0E0E0, 0x2A2A30, 0xE0B03A, 0x3AA07A };
@@ -98,6 +100,7 @@ namespace OMX.Game
 
         void Director(float dt)
         {
+            if (PredatorGrace > 0) PredatorGrace -= dt;
             if (!SpawningEnabled || Player == null) return;
             if (Stage >= 2) { TownDirector(dt); return; }
             _spawnTimer -= dt;
@@ -390,7 +393,7 @@ namespace OMX.Game
                     c.Cooldown -= dt;
                     float aggro = 7 + c.Radius * 4 + (k == Kinds.Brood ? 30 : 0);
                     if (canBeEaten && dist < aggro) desired = (away + wanderDir * 0.3f).normalized * speed * 1.2f;   // you're the predator now
-                    else if (!playerBigger && dist < aggro && !Player.Hidden && Player.IsAlive && Player.Controllable)
+                    else if (!playerBigger && PredatorGrace <= 0 && dist < aggro && !Player.Hidden && Player.IsAlive && Player.Controllable)
                     {
                         if (c.State == 0 && dist < c.Radius + pr + 2.2f && c.Cooldown <= 0) { c.State = 1; c.StateTimer = 0.32f; }   // wind-up: jaws open
                         if (c.State == 1) { desired = Vector3.zero; c.StateTimer -= dt; if (c.StateTimer <= 0) { c.State = 2; c.StateTimer = 0.35f; c.Vel = toP.normalized * speed * 3.2f; } }
@@ -412,7 +415,7 @@ namespace OMX.Game
                     {
                         if (canBeEaten && dist < 10) desired = away * speed * 1.4f;
                         else desired = wanderDir * speed * 0.5f;
-                        if (!playerBigger && dist < 12 + c.Radius * 3 && c.Cooldown <= 0 && Player.IsAlive && !Player.Hidden && Player.Controllable) { c.State = 1; c.StateTimer = 0.85f; c.Aim = toP.normalized; }
+                        if (!playerBigger && PredatorGrace <= 0 && dist < 12 + c.Radius * 3 && c.Cooldown <= 0 && Player.IsAlive && !Player.Hidden && Player.Controllable) { c.State = 1; c.StateTimer = 0.85f; c.Aim = toP.normalized; }
                     }
                     else if (c.State == 1)
                     {

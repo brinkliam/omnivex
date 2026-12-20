@@ -83,7 +83,7 @@ namespace OMX.Game
         public void Summon(float playerRadius)
         {
             Radius = Mathf.Max(4.5f, playerRadius * 3.2f);
-            MaxHp = 1100 * HealthMul; Hp = MaxHp;
+            MaxHp = 950 * HealthMul; Hp = MaxHp;   // a little softer: first boss most players meet
             _bellMat.SetFloat("_Dissolve", 0); _coreMat.SetFloat("_Dissolve", 0);
             _pos = new Vector3(0, Arena.HeightAt(0, 0) - Radius, 0);
             transform.position = _pos; transform.localScale = Vector3.one * Radius * 2;

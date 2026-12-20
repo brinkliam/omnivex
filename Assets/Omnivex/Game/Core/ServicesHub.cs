@@ -95,11 +95,11 @@ namespace OMX.Game
                 Purchases.Restore(list => { foreach (var r in list) if (!Products.IsConsumable(r.productId)) Entitlements.Accept(r); ApplyGrants(); });
             });
 
-            // Ads: LevelPlay on Android once an app key is configured; no ads at all on a keyless device build;
-            // the mock "TEST AD" presenter in the editor and on the web.
+            // Ads: LevelPlay on Android once an app key is configured; until then device builds use the same simulated
+            // "TEST AD" presenter as the editor and web, so every ad button can be tested (the bundle build warns loudly).
             MockAds = new MockAdProvider();
             IAdProvider adProvider = MockAds;
-            if (android) adProvider = Monetization.HasLevelPlay && RealAdsFactory != null ? RealAdsFactory(Monetization) : new NoAdsProvider();
+            if (android && Monetization.HasLevelPlay && RealAdsFactory != null) adProvider = RealAdsFactory(Monetization);
             Ads = new AdManager(cfg, adProvider, Clock, Entitlements, Analytics, gate);
             Debug.Log($"[OMX] Ads: {adProvider.Name}  ·  Store: {Purchases.Name}");
 

@@ -18,7 +18,7 @@ namespace OMX.Core
         /// <summary>Biomass you hatch with when a run starts at this stage (Stage Select). Matches each stage's natural entry size.</summary>
         public static readonly float[] StartBiomass = { 0, 0, 320, 1300, 5200, 18000 };
         /// <summary>The biomass at which each stage's boss marches in.</summary>
-        public static readonly float[] BossAt = { 0, 200, 1100, 4800, 17000, 60000 };
+        public static readonly float[] BossAt = { 0, 275, 1100, 4800, 17000, 60000 };   // pond boss after ~13 evolutions (was ~11 at 200)
         /// <summary>Essence per run grows with the stage reached, so the long Lab is fundable without grinding Stage 1.</summary>
         public static readonly float[] EssenceMul = { 0, 1f, 1.6f, 2.4f, 3.4f, 4.6f };
 

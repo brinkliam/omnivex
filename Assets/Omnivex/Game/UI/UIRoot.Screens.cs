@@ -9,6 +9,8 @@ namespace OMX.Game
 {
     public sealed partial class UIRoot
     {
+        bool _labHintShown;   // the "upgrades ready" toast shows once per visit to the lair after a run
+
         void ClearScreens()
         {
             _screens.Clear();
@@ -93,7 +95,10 @@ namespace OMX.Game
             bottom.Add(frenzy);
             bottom.Add(MetaRow(s));
             var row = Box(true); row.style.flexWrap = Wrap.Wrap; row.style.justifyContent = Justify.Center;
-            row.Add(Btn("GENOME LAB", ShowLab, false, 17));
+            // upgrade hint: the lab button lights up (primary + count) and a toast nudges when Essence can buy something
+            int canBuy = Lab.Affordable(s);
+            row.Add(Btn(canBuy > 0 ? $"GENOME LAB ({canBuy})" : "GENOME LAB", ShowLab, canBuy > 0, 17));
+            if (canBuy > 0 && !_labHintShown) { _labHintShown = true; Toast("UPGRADES READY", $"Spend your Essence in the GENOME LAB: {canBuy} upgrade{(canBuy == 1 ? "" : "s")} affordable", Palette.Hex(0xFFE04A)); }
             row.Add(Btn("FORMS", ShowSkins, false, 17));
             row.Add(Btn("SHOP", ShowShop, false, 17));
             row.Add(Btn("SETTINGS", () => ShowSettings(ShowLair), false, 17));
@@ -388,7 +393,8 @@ namespace OMX.Game
             p.Add(Spacer(12));
             if (canRevive)
             {
-                p.Add(Btn("REFORM AT HALF HEALTH (WATCH AD)", Run.AcceptRevive, true, 18, 320));
+                p.Add(Btn("REVIVE HERE (WATCH AD)", Run.AcceptRevive, true, 18, 320));
+                p.Add(Text("Come back where you fell, at half health.", 13, Palette.UiDim, false, TextAnchor.MiddleCenter));
                 p.Add(Text("Once per run.", 13, Palette.UiDim, false, TextAnchor.MiddleCenter));
             }
             p.Add(Btn(canRevive ? "LET GO" : "SEE RESULTS", Run.DeclineRevive, false, 18, 320));
@@ -424,6 +430,8 @@ namespace OMX.Game
             if (r.Eons > 0) p.Add(Text($"+{r.Eons} EONS  ·  Ascension {Services.Save.ascensionUnlocked} unlocked", 20, EonColor, true, TextAnchor.MiddleCenter));
             int feats = Achievements.CountReady(Services.Save);
             if (feats > 0) p.Add(Text($"{feats} feat{(feats == 1 ? "" : "s")} ready to claim in the lair", 14, Palette.Accent, false, TextAnchor.MiddleCenter));
+            int afford = Lab.Affordable(Services.Save);
+            if (afford > 0) p.Add(Text($"TIP: you can afford {afford} upgrade{(afford == 1 ? "" : "s")} in the GENOME LAB. Stronger every run!", 15, Palette.Hex(0xFFE04A), true, TextAnchor.MiddleCenter));
             if (!r.Doubled)
             {
                 var d = Btn("DOUBLE IT (WATCH AD)", Run.DoubleEssence, false, 18, 300);

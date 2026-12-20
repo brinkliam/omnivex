@@ -291,7 +291,7 @@ namespace OMX.Game
             Player.BeginRun(g);
             Boss.HealthMul = Mods.BossHealth; Boss.DamageTakenMul = Mods.BossDamage;
             Rig.Yaw = 0; Rig.Target = Player.transform; Rig.SnapToTarget(); Rig.Cinematic(Vector3.zero, 10, 0);
-            Eco.SpawningEnabled = true; Eco.PreyTarget = Mathf.RoundToInt(58 * Mods.PreyMul); Eco.PredatorScale = Mods.PredatorScale;
+            Eco.SpawningEnabled = true; Eco.PreyTarget = Mathf.RoundToInt(58 * Mods.PreyMul); Eco.PredatorScale = Mods.PredatorScale; Eco.PredatorGrace = 25f;
             Eco.Populate(34);
             RerollsLeft = Mods.FreeRerolls;
             _runEnded = false;

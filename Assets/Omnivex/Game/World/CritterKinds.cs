@@ -29,9 +29,9 @@ namespace OMX.Game
         public static readonly CritterKind Shellbit = new CritterKind { Id = "shellbit", Name = "Shellbit", Dna = Dna.Mineral, Brain = Brain.Drift, Speed = 1.2f, EatRatio = 0.78f, HpPerArea = 30 };
         public static readonly CritterKind Voltling = new CritterKind { Id = "voltling", Name = "Voltling", Dna = Dna.Volt, Brain = Brain.Skittish, Speed = 3.8f, Turn = 10, ContactDamage = 4 };
         public static readonly CritterKind Toxbloom = new CritterKind { Id = "toxbloom", Name = "Toxbloom", Dna = Dna.Toxin, Brain = Brain.Anchored, Speed = 0, ContactDamage = 7 };
-        public static readonly CritterKind Snapjaw = new CritterKind { Id = "snapjaw", Name = "Snapjaw", Dna = Dna.Flesh, Brain = Brain.Predator, Speed = 4.4f, Turn = 3.4f, Damage = 16, HpPerArea = 40 };
-        public static readonly CritterKind Lancer = new CritterKind { Id = "lancer", Name = "Lancer Eel", Dna = Dna.Volt, Brain = Brain.Lancer, Speed = 3.2f, Turn = 2.5f, Damage = 22, HpPerArea = 34 };
-        public static readonly CritterKind Gulper = new CritterKind { Id = "gulper", Name = "Gulper", Dna = Dna.Void, Brain = Brain.Skittish, Speed = 3.3f, Turn = 2.2f, Rare = true, HpPerArea = 25, EatRatio = 1.05f };
+        public static readonly CritterKind Snapjaw = new CritterKind { Id = "snapjaw", Name = "Snapjaw", Dna = Dna.Flesh, Brain = Brain.Predator, Speed = 4.4f, Turn = 3.4f, Damage = 16, HpPerArea = 22, EatRatio = 1.0f };
+        public static readonly CritterKind Lancer = new CritterKind { Id = "lancer", Name = "Lancer Eel", Dna = Dna.Volt, Brain = Brain.Lancer, Speed = 3.2f, Turn = 2.5f, Damage = 22, HpPerArea = 20, EatRatio = 1.0f };
+        public static readonly CritterKind Gulper = new CritterKind { Id = "gulper", Name = "Gulper", Dna = Dna.Void, Brain = Brain.Skittish, Speed = 3.3f, Turn = 2.2f, Rare = true, HpPerArea = 16, EatRatio = 1.1f };
         public static readonly CritterKind Brood = new CritterKind { Id = "brood", Name = "Broodling", Dna = Dna.Void, Brain = Brain.Predator, Speed = 5.4f, Turn = 5, Damage = 9, HpPerArea = 30 };
         public static readonly CritterKind Morsel = new CritterKind { Id = "morsel", Name = "Ichor", Dna = Dna.Flesh, Brain = Brain.Morsel, Speed = 0.4f, EatRatio = 99f };
         public static readonly CritterKind Spawnling = new CritterKind { Id = "spawnling", Name = "Spawnling", Dna = Dna.Toxin, Brain = Brain.Ally, Speed = 7f, Turn = 9, Damage = 10, HpPerArea = 30 };

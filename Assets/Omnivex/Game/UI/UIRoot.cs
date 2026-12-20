@@ -211,6 +211,10 @@ namespace OMX.Game
             float k = _root.layout.height > 0 ? _root.layout.height / Screen.height : 1;
             _safe.style.left = sa.xMin * k; _safe.style.right = (Screen.width - sa.xMax) * k;
             _safe.style.top = (Screen.height - sa.yMax) * k; _safe.style.bottom = sa.yMin * k;
+            // menus: the layer reaches the screen edges (so dim backdrops cover the camera cutout too) but pads its content back inside the safe area
+            float insL = sa.xMin * k, insR = (Screen.width - sa.xMax) * k, insT = (Screen.height - sa.yMax) * k, insB = sa.yMin * k;
+            _screens.style.left = -insL; _screens.style.right = -insR; _screens.style.top = -insT; _screens.style.bottom = -insB;
+            _screens.style.paddingLeft = insL; _screens.style.paddingRight = insR; _screens.style.paddingTop = insT; _screens.style.paddingBottom = insB;
 
             if (_titleDur > 0)
             {
