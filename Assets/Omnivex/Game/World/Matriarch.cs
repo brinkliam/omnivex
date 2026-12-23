@@ -83,7 +83,7 @@ namespace OMX.Game
         public void Summon(float playerRadius)
         {
             Radius = Mathf.Max(4.5f, playerRadius * 3.2f);
-            MaxHp = 950 * HealthMul; Hp = MaxHp;   // a little softer: first boss most players meet
+            MaxHp = FightBalance.MatriarchHp * HealthMul; Hp = MaxHp;   // a little softer: first boss most players meet
             _bellMat.SetFloat("_Dissolve", 0); _coreMat.SetFloat("_Dissolve", 0);
             _pos = new Vector3(0, Arena.HeightAt(0, 0) - Radius, 0);
             transform.position = _pos; transform.localScale = Vector3.one * Radius * 2;
@@ -182,7 +182,7 @@ namespace OMX.Game
                     _flash = Mathf.Abs(Mathf.Sin(_stateT * 8)) * 0.3f;
                     if (_stateT > 0.9f)
                     {
-                        int n = Phase == 2 ? 4 : 3;
+                        int n = Phase == 2 ? 3 : 2;
                         for (int i = 0; i < n; i++)
                         {
                             float a = i / (float)n * Mathf.PI * 2 + _t;
@@ -304,8 +304,8 @@ namespace OMX.Game
             {
                 if (_biteCd <= 0)
                 {
-                    _biteCd = 0.35f;
-                    float dmg = 45 * Player.Genome.Current.Bite * (0.5f + Player.Radius * 0.4f);
+                    _biteCd = 0.4f;
+                    float dmg = FightBalance.BossBite(FightBalance.OpenBite, Player.Genome.Current.Bite, Player.Radius);
                     Damage(dmg, true);
                     Player.Body.Swallow(0.5f);
                     Fx.I.Absorb(_pos + Vector3.up * Radius * 0.2f, Player.MouthPoint, Palette.Hdr(Palette.Accent, 2.5f), 8, 0.6f);
@@ -315,26 +315,27 @@ namespace OMX.Game
             }
             else if (Player.Dashing && _biteCd <= 0)
             {
-                // dash-bite: rams into her armour for 40% damage without getting hurt, then bounces off
+                // dash-bite: rams into her armour for about half damage without getting hurt, then bounces off
                 _biteCd = 0.35f;
-                Damage(18 * Player.Genome.Current.Bite * (0.5f + Player.Radius * 0.4f), true);
+                Damage(FightBalance.BossBite(FightBalance.DashBite, Player.Genome.Current.Bite, Player.Radius), true);
                 Fx.I.Burst(_pos + to.normalized * Radius * 0.5f, Palette.Hdr(Palette.Accent, 2.5f), 10, 4, 0.2f * Player.Radius, 0.4f);
                 Audio?.Gulp(0.6f, false);
                 Player.transform.position += to.normalized * (reach - d);
             }
             else
             {
-                Player.TakeDamage(12, _pos);
+                // pushing against her armour still nibbles her, at the price of a sting
+                if (_biteCd <= 0 && Vector3.Dot(Player.Velocity, to) < -d) { _biteCd = 0.6f; Damage(FightBalance.BossBite(FightBalance.TouchBite, Player.Genome.Current.Bite, Player.Radius), true); }
+                Player.TakeDamage(8, _pos);
                 var push = to.normalized * (reach - d);
                 Player.transform.position += push;
             }
         }
 
-        /// <summary>External damage (acid, volt). Reduced while her core is sealed.</summary>
+        /// <summary>External damage (acid, volt). Always lands in full.</summary>
         public void Damage(float amount, bool bite = false)
         {
             if (!Active || _state == S.Dying || _state == S.Intro) return;
-            if (!Exposed && !bite) amount *= 0.6f;
             amount *= DamageTakenMul;
             int phaseBefore = Phase;
             Hp -= amount;

@@ -37,6 +37,26 @@ namespace OMX.Tests
             Assert.Greater(Payout2.Essence(4800, 600, 40, 3, 3, false, 1, 10), s3, "Ascension pays more");
         }
 
+        [Test] public void PondIsMostlyEdibleAndEmptiesForTheBoss()
+        {
+            for (int tier = 0; tier <= 8; tier++)
+            {
+                Assert.LessOrEqual(FightBalance.BigPredatorCap(tier, 1f), 4, "never a crowd of bigger hunters");
+                Assert.GreaterOrEqual(FightBalance.BigPredatorCap(tier, 1f), 1, "but always something to fear");
+            }
+            Assert.AreEqual(0, FightBalance.PredatorTarget(5, 1f, 0), "no new hunters during the boss");
+            Assert.AreEqual(0, FightBalance.BigPredatorCap(5, 0), "no eels during the boss either");
+        }
+
+        [Test] public void FirstBossFallsToOrdinaryBites()
+        {
+            float r = Genome.RadiusFor(Stages.BossAt[1]);   // no bite mutations, no lab upgrades
+            float open = FightBalance.BossBite(FightBalance.OpenBite, 1, r), dash = FightBalance.BossBite(FightBalance.DashBite, 1, r);
+            Assert.LessOrEqual(FightBalance.MatriarchHp / dash, 18, "dash bites alone finish her");
+            Assert.LessOrEqual(FightBalance.MatriarchHp / open, 10, "one full open-core window nearly does it");
+            Assert.Greater(FightBalance.MatriarchHp / open, 5, "still a fight");
+        }
+
         [Test] public void AscensionStacksAndRebirthUnlocksTheNextLevel()
         {
             Assert.AreEqual(1f, Ascension.EnemyDamageMul(0), 1e-5);

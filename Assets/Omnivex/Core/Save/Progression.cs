@@ -44,6 +44,21 @@ namespace OMX.Core
     // ------------------------------------------------------------------------------------------- Ascension
 
     /// <summary>Rebirth after clearing Stage 5 raises the Ascension level. Each level adds one lasting challenge and pays more.</summary>
+    /// <summary>How crowded the pond is and how hard your bites land on bosses. Pure numbers so tests can hold them.</summary>
+    public static class FightBalance
+    {
+        /// <summary>All pond hunters alive at once (small ones you can eat included).</summary>
+        public static int PredatorTarget(int tier, float danger, float scale) => (int)Math.Round((2 + Math.Min(tier, 8) * 0.6f) * (0.6f + danger) * scale);
+        /// <summary>Hunters bigger than you alive at once, Lancer Eels included.</summary>
+        public static int BigPredatorCap(int tier, float scale) => scale <= 0 ? 0 : Math.Max(1, (int)Math.Round(Math.Min(4, 1 + tier / 2) * scale));
+
+        public const float MatriarchHp = 950;
+        // damage per bite before mutations and size: core open / dashing into armour / swimming into her (standing still does nothing)
+        public const float OpenBite = 75, DashBite = 40, TouchBite = 10;
+        public const float GuardianOpenBite = 60, GuardianDashBite = 32, GuardianTouchBite = 8;
+        public static float BossBite(float baseDamage, float bite, float radius) => baseDamage * bite * (0.5f + radius * 0.4f);
+    }
+
     public static class Ascension
     {
         public const int Max = 20;

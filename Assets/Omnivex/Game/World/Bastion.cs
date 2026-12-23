@@ -465,7 +465,7 @@ namespace OMX.Game
             {
                 if (_biteCd > 0) return;
                 _biteCd = 0.35f;
-                Damage(45 * Player.Genome.Current.Bite * (0.5f + Player.Radius * 0.35f), true);
+                Damage(FightBalance.GuardianOpenBite * Player.Genome.Current.Bite * (0.5f + Player.Radius * 0.35f), true);
                 Player.Body.Swallow(0.5f);
                 Fx.I.Absorb(_reactor.position, Player.MouthPoint, Palette.Hdr(Palette.Warning, 2.5f), 8, 0.8f);
                 Audio?.Gulp(0.8f, false);
@@ -473,16 +473,17 @@ namespace OMX.Game
             }
             else if (Player.Dashing && _biteCd <= 0)
             {
-                // dash-bite through the armour: 40% damage, no hurt, bounce off
+                // dash-bite through the armour: about half damage, no hurt, bounce off
                 _biteCd = 0.35f;
-                Damage(18 * Player.Genome.Current.Bite * (0.5f + Player.Radius * 0.35f), true);
+                Damage(FightBalance.GuardianDashBite * Player.Genome.Current.Bite * (0.5f + Player.Radius * 0.35f), true);
                 var bounce = (pp - _pos); bounce.y = 0;
                 Player.transform.position += bounce.normalized * (reach - dist);
                 Audio?.Gulp(0.6f, false);
             }
             else
             {
-                Player.TakeDamage(10, _pos);
+                if (_biteCd <= 0 && Vector3.Dot(Player.Velocity, _pos - pp) > dist) { _biteCd = 0.6f; Damage(FightBalance.GuardianTouchBite * Player.Genome.Current.Bite * (0.5f + Player.Radius * 0.35f), true); }
+                Player.TakeDamage(8, _pos);
                 var push = (pp - _pos); push.y = 0;
                 Player.transform.position += push.normalized * (reach - dist);
             }
@@ -491,7 +492,7 @@ namespace OMX.Game
         public void Damage(float amount, bool bite = false)
         {
             if (!Active || _state == S.Dying || _state == S.Intro) return;
-            if (!Exposed && !bite) amount *= 0.5f;
+            if (!Exposed && !bite) amount *= 0.75f;
             amount *= DamageTakenMul;
             int before = Phase;
             Hp -= amount;

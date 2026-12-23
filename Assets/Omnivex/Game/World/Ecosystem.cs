@@ -92,6 +92,18 @@ namespace OMX.Game
                 if (Live[i].Hostile) { Recycle(Live[i]); Live.RemoveAt(i); }
         }
 
+        /// <summary>The Matriarch fights alone: every hunter in the pond bolts out of existence as she rises.</summary>
+        public void ScatterPredators()
+        {
+            for (int i = Live.Count - 1; i >= 0; i--)
+            {
+                var c = Live[i];
+                if (!c.Hostile || c.Digest >= 0) continue;
+                Fx.I.Burst(c.Pos, Palette.Hdr(Palette.Of(c.Dna), 1.8f), 5, 3, c.Radius * 0.4f, 0.5f);
+                Recycle(c); Live.RemoveAt(i);
+            }
+        }
+
         /// <summary>The pond grows up: every germ-scale thing pops in a shimmer and fish fill the water around you.</summary>
         public void OutgrowMicroWorld()
         {
@@ -123,9 +135,10 @@ namespace OMX.Game
             if (_spawnTimer > 0) return;
             _spawnTimer = 0.12f;
             float pr = Player.Radius;
-            int prey = 0, preds = 0, lancers = 0, gulpers = 0;
+            int prey = 0, preds = 0, lancers = 0, gulpers = 0, big = 0;
             foreach (var c in Live)
             {
+                if (c.Hostile && c.Kind != Kinds.Brood && c.Radius > pr * 1.02f) big++;
                 if (c.Kind.Brain == Brain.Predator && c.Kind != Kinds.Brood) preds++;
                 else if (c.Kind == Kinds.Lancer) lancers++;
                 else if (c.Kind == Kinds.Gulper) gulpers++;
@@ -134,19 +147,21 @@ namespace OMX.Game
             int tier = Player.Genome.Tier;
             var pos = SpawnPoint();
             var zone = Arena.ZoneAt(pos);
-            int predTarget = Mathf.RoundToInt((3 + tier * 1.6f) * (0.6f + zone.Danger) * PredatorScale);
+            int predTarget = FightBalance.PredatorTarget(tier, zone.Danger, PredatorScale);
+            bool roomForBig = big < FightBalance.BigPredatorCap(tier, PredatorScale);
             if (prey < PreyTarget)
             {
                 SpawnPrey(pos, pr);
             }
             else if (preds < predTarget)
             {
-                // most predators are bigger than you; a few are the same size so fights are possible
-                float r = pr * (_rng.Chance(0.25f) ? _rng.Range(0.95f, 1.15f) : _rng.Range(1.25f, 2.1f));
+                // only a few hunters are bigger than you at once; the rest are your size or smaller, so they are food
+                bool large = roomForBig && _rng.Chance(0.5f);
+                float r = pr * (large ? _rng.Range(1.15f, 1.65f) : _rng.Range(0.7f, 0.98f));
                 var c = Spawn(FishPhase ? Kinds.Snapjaw : Kinds.Amoeba, pos, r);
-                if (tier >= 2 && _rng.Chance(0.12f)) { c.Elite = true; c.Radius *= 1.3f; c.Hp = c.MaxHp = c.MaxHp * 2.2f; c.Root.localScale = Vector3.one * c.Radius * 2; }
+                if (large && tier >= 2 && _rng.Chance(0.12f)) { c.Elite = true; c.Radius *= 1.3f; c.Hp = c.MaxHp = c.MaxHp * 2.2f; c.Root.localScale = Vector3.one * c.Radius * 2; }
             }
-            else if (FishPhase && lancers < 1 + tier / 2)
+            else if (FishPhase && roomForBig && lancers < (tier >= 5 ? 2 : 1))
             {
                 Spawn(Kinds.Lancer, pos, pr * _rng.Range(1.1f, 1.6f));
             }

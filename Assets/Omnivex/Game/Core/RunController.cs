@@ -91,6 +91,7 @@ namespace OMX.Game
                 if (_seenThisSave.Add("b:" + b.Kind)) { Services.Save.codex.Add("b:" + b.Kind); CodexChanged(); UI.Toast(b.Kind.ToUpperInvariant() + " DEVOURED", MutationCatalog.DnaName(b.Dna) + " biomass spills out", Palette.Of(b.Dna)); }
             };
             Town.Toast = kind => UI.Toast("TOO SOLID", "Grow bigger to break the " + kind, Palette.UiDim);
+            Military.BossFight = () => ActiveBoss.Active;
             Military.OnStarsChanged = stars =>
             {
                 _maxStarsThisStage = Mathf.Max(_maxStarsThisStage, stars);
@@ -563,7 +564,7 @@ namespace OMX.Game
 
         static readonly string[] BossHint =
         {
-            "", "Wait for the slam. When her core opens, bite.",
+            "", "Dash into her to bite. When her core opens, bite for double.",
             "Dash through the beam and the shockwave. Bite the reactor when it overheats.",
             "Faster than the Bastion and harder to crack. Dash the beam, bite the open core.",
             "The planet's last guardian. Every pattern, quicker. Bite when the core glows.",
@@ -586,7 +587,8 @@ namespace OMX.Game
                 return;
             }
             Eco.ForEachNear(Vector3.zero, 26, (c, d) => { if (c.Kind.Brain != Brain.Ally) { c.Vel = c.Pos.normalized * 14; } });
-            Eco.PreyTarget = Mathf.RoundToInt(34 * Mods.PreyMul); Eco.PredatorScale = 0.25f * Mods.PredatorScale;
+            Eco.PreyTarget = Mathf.RoundToInt(34 * Mods.PreyMul); Eco.PredatorScale = 0;   // a duel: no other hunters until she falls
+            Eco.ScatterPredators();
             Boss.Summon(Player.Radius);
             State = RunState.BossIntro;
             Player.Controllable = false;
@@ -607,6 +609,7 @@ namespace OMX.Game
         {
             BossKilledBookkeeping();
             if (!Services.Save.skins.Contains("ember")) { Services.Save.skins.Add("ember"); UI.Toast("SKIN UNLOCKED", "Ember Maw", Palette.Hex(0xFF8A2A)); }
+            Eco.PredatorScale = 0.5f * Mods.PredatorScale;
             Player.Genome.Flags.Add("matriarch_infection");
             Player.Genome.GrantEvolution();
             UI.BigTitle("THE MATRIARCH FALLS", "Her brood remembers you. Something of her is inside you now.", 3.5f);
@@ -690,7 +693,7 @@ namespace OMX.Game
             {
                 // Primordial Trait "Eternal": one revive per run without an ad
                 RevivedThisRun = true;
-                Player.Revive(0.5f);
+                Player.Revive(0.5f); Eco.PredatorGrace = 6f;
                 Projectiles.I.ClearHostile();
                 UI.Toast("ETERNAL", "You reform from your own remains.", Palette.Accent);
                 Services.Analytics.Track("revive", ("t", RunTime.ToString("0")), ("free", "1"));
@@ -713,7 +716,7 @@ namespace OMX.Game
                 RevivedThisRun = true;
                 Time.timeScale = 1;
                 State = RunState.Playing;
-                Player.Revive(0.5f);
+                Player.Revive(0.5f); Eco.PredatorGrace = 6f;
                 Player.Controllable = true;
                 Projectiles.I.ClearHostile();
                 UI.ShowHud();

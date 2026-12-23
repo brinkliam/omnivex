@@ -23,6 +23,8 @@ namespace OMX.Game
         Rng _rng = new Rng(77);
 
         public void Begin(float startAlert = 0.4f) { Alert = startAlert; Quiet = 0; _lastStars = 0; Active = true; }
+        /// <summary>While a stage boss is out, the army holds back so the fight stays a duel.</summary>
+        public System.Func<bool> BossFight;
         public void End() { Active = false; Alert = 0; }
 
         float Gain => Mathf.Max(0.25f, 1f - (Player.Genome?.Current.Stealth ?? 0));
@@ -62,6 +64,7 @@ namespace OMX.Game
             _spawnT -= dt;
             if (_spawnT > 0) return;
             _spawnT = 1.2f;
+            if (BossFight != null && BossFight()) stars = Mathf.Min(stars, 2);
             int police = 0, soldiers = 0, helis = 0, tanks = 0, drones = 0;
             foreach (var c in Eco.Live)
             {
