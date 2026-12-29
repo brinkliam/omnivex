@@ -21,8 +21,9 @@ namespace OMX.Game
 
         void Awake()
         {
-            _inst = this;
+            _inst = this; Fmt.SpeakEnglish();
             Application.targetFrameRate = 60;
+            if (!Application.isEditor) Time.maximumDeltaTime = 0.1f;   // after a hiccup the game goes on where it was: nobody gets bitten in a picture that was never shown
             QualitySettings.vSyncCount = 0;
             Screen.sleepTimeout = SleepTimeout.NeverSleep;
             _dev = Application.isEditor || Debug.isDebugBuild || (Application.absoluteURL ?? "").Contains("dev=1");
@@ -113,7 +114,7 @@ namespace OMX.Game
 
             // the lair: the hatchling idles in the shallows while the pool lives around it
             _rig.Target = _player.transform; _rig.SnapToTarget();
-            _run.EnterLair();
+            _run.EnterLair(); fx.Rehearse(_player.transform.position);
             Step("home screen"); Debug.Log($"[OMX] Start: {_steps}({Skin.Painted} button textures {Skin.PaintSeconds * 1000:0} ms) in all {(Time.realtimeSinceStartup - began) * 1000:0} ms, {began * 1000:0} before");
             Debug.Log("[OMX] Omnivex ready. Seed " + seed + (_dev ? " (dev keys: F6 get eaten, F7 heal, F8 boss fight, F9 next stage, F10 grow one tier)" : ""));
             if (_dev) _ui.SetDevHint("DEV  F6 die  |  F7 heal  |  F8 boss  |  F9 next stage  |  F10 grow");

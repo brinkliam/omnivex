@@ -31,7 +31,7 @@ namespace OMX.Game
             var p = At(Panel(0), null, null, 6, 6); p.style.width = w; p.style.height = h; p.style.paddingLeft = 16; p.style.paddingRight = 16; p.style.paddingTop = 10; p.style.paddingBottom = 14; page.Add(p); In(p, 0, 0.9f, wide ? 0 : 80);
             var head = Row(Justify.SpaceBetween); head.style.flexShrink = 0; p.Add(head); var tabs = Row(); head.Add(tabs); int skinsGot = 0; foreach (var sk in Skins.All) if (s.skins.Contains(sk.Id)) skinsGot++;
             tabs.Add(Btn2("SKINS", skinsGot + " of " + Skins.All.Count, () => ShowStyle(0), hats ? Skin.Grey : Skin.Orange, 21, "ui_palette", 0, "swish")); tabs.Add(Btn2("HATS", s.hats.Count + " of " + Hats.All.Count, () => ShowStyle(1), hats ? Skin.Orange : Skin.Grey, 21, "h_top", 0, "swish"));
-            var right = Row(); if (!hats && w > 500) right.Add(Shards()); var no = IconBtn("ui_close", ShowLair, Skin.Red, 50, "back"); no.style.marginRight = -4; right.Add(no); head.Add(right);
+            var right = Row(); if (!hats && w > 500) right.Add(Shards()); var no = IconBtn("ui_close", Closes(ShowLair), Skin.Red, 50, "back"); no.style.marginRight = -4; right.Add(no); head.Add(right);
             var sv = Scroll(); sv.style.flexGrow = 1; sv.style.marginTop = 6; p.Add(sv); var grid = Row(Justify.FlexStart, true); sv.Add(grid); float cell = Mathf.Floor((w - 52) / Mathf.Max(4, Mathf.Floor((w - 52) / 100))) - 8;
 
             VisualElement Cell(string id, VisualElement pic, bool owned, bool worn, Color rim)
@@ -99,7 +99,7 @@ namespace OMX.Game
         /// <summary>Eggs left on one side, the way out on the other.</summary>
         void EggTop(VisualElement bg)
         {
-            var s = Services.Save; bg.Add(At(Pill("ui_egg", "x " + s.eggs, 24), 16, 14)); bg.Add(At(IconBtn("ui_close", ShowLair, Skin.Red, 54, "back"), null, 8, 10));
+            var s = Services.Save; bg.Add(At(Pill("ui_egg", "x " + s.eggs, 24), 16, 14)); bg.Add(At(IconBtn("ui_close", Closes(ShowLair), Skin.Red, 54, "back"), null, 8, 10));
         }
 
         void ShowPrize(EggResult r)
@@ -118,7 +118,7 @@ namespace OMX.Game
             Open("noeggs", NoEggs); View(3.9f, 19, 30); var s = Services.Save; int today = DailyChallenge.DayKey(DateTime.UtcNow); bool bonus = s.eggDay != today; var p = Panel(20); p.style.width = Mathf.Min(520, PanelW - 24); p.style.alignItems = Align.Center;
             var pic = Icon("ui_egg_bottom", 120); pic.style.marginTop = -56; p.Add(pic); p.Add(new Big("NO EGGS LEFT", 40, Color.white)); p.Add(Text("Every new level brings one, and so do ten stars in your album.", 16, Skin.Soft, TextAnchor.MiddleCenter)); p.Add(Spacer(10));
             var row = Row(); row.style.alignSelf = Align.Stretch; row.Add(LevelBadge(s.level, 54, out _)); var mid = Box(); mid.pickingMode = PickingMode.Ignore; mid.style.flexGrow = 1; mid.style.marginLeft = 6; mid.style.marginRight = 6; mid.Add(Text($"{PlayerLevel.Need(s.level) - s.xp} XP to level {s.level + 1}", 14, Color.white)); mid.Add(Bar(Skin.Purple, 20, PlayerLevel.Progress(s))); row.Add(mid); row.Add(Icon("ui_egg", 50)); p.Add(row); p.Add(Spacer(8));
-            var act = Row(Justify.Center, true); p.Add(act); act.Add(AdBtn("BONUS EGG", bonus ? "One a day, for a video" : "Back tomorrow", Placements.BonusEgg, () => Services.Ads.ShowRewarded(Placements.BonusEgg, _ => { s.eggDay = today; s.eggs++; Services.Persist(); ShowEggs(); }), 24, 0, bonus)); act.Add(Btn("OK", ShowLair, Skin.Green, 26, null, 130, "back"));
+            var act = Row(Justify.Center, true); p.Add(act); act.Add(AdBtn("BONUS EGG", bonus ? "One a day, for a video" : "Back tomorrow", Placements.BonusEgg, () => Services.Ads.ShowRewarded(Placements.BonusEgg, _ => { s.eggDay = today; s.eggs++; Services.Persist(); ShowEggs(); }), 24, 0, bonus)); act.Add(Btn("OK", Closes(ShowLair), Skin.Green, 26, null, 130, "back"));
             Backdrop(0.6f).Add(p); In(p, 0, 0.6f, 40);
         }
 

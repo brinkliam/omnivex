@@ -8,6 +8,12 @@ namespace OMX.Core
     {
         /// <summary>The rules count small (a first bite is worth 0.3); the screen shows thirty times that.</summary>
         public const float MassScale = 30f;
+        /// <summary>
+        /// Every word in the game is English, so numbers and dates are too, whatever language the phone speaks: 12,345 and 2026-12-29, never
+        /// 12.345 or the year 2569. Saves and daily rewards are written with them. Called once, before anything else.
+        /// </summary>
+        public static void SpeakEnglish() { CultureInfo.CurrentCulture = CultureInfo.CurrentUICulture = CultureInfo.DefaultThreadCurrentCulture = CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.InvariantCulture; }
+
         public static int Points(float biomass) => (int)Math.Round(biomass * MassScale);
         public static string Mass(float biomass) => Points(biomass).ToString("N0", CultureInfo.InvariantCulture);
 

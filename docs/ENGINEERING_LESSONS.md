@@ -93,3 +93,26 @@ Read before adding a feature. Add a rule after every playtest fix.
 - **The camera may lag behind the creature, but only a little.** A smooth camera lets a dash run ahead of it. On a wide phone nobody noticed; on an upright phone the creature was
   almost off the side of the picture with nothing to see in front of it, and on a tablet it went under the bars. The follow camera now keeps it in the middle part of the picture
   on every screen shape (`CameraRig.KeepInTheMiddle`). Test every movement at full speed in the narrowest picture.
+- **Let go of a shot where it stands.** Ending a framed shot with a new target made the camera jump there first: after PLAY it looked at the empty middle of the pond and swooped
+  back to the creature. `CameraRig.Release()` only lets go, so the close-up of the home screen turns into the game in one move. Look at the first second after every button, picture by picture.
+- **Back goes one step back, everywhere.** Android players press Back, or swipe in from the edge, without looking. Every screen names its way out once (`Closes(...)` in
+  `UIRoot.Screens.cs`); its red cross and the Back button both use it. Cards that need an answer stay, and on the home screen Back asks once and then puts the game aside.
+  A new screen without `Closes` is a dead end on a phone.
+- **Whoever starts the clock again checks that nobody else has stopped it.** Photo mode and the test ad remembered the speed of the game and put it back, even when the phone had
+  switched to another app meanwhile and the pause card was up: PAUSED on the screen, and the creature being eaten behind it. A photo taken in the slow blink of a hard bite would even
+  have left the game in slow motion. Paused wins, and playing means full speed.
+- **A phone is interrupted all the time.** A call, the notifications pulled down, another app beside it: when the game loses the screen, it pauses itself (`OnApplicationFocus`).
+- **Music has to survive earphones, and stop with the screen.** Earphones in or out make Unity stop everything that plays, and its sound clock may start over; music that waits for the old
+  clock never comes back (`AudioDirector.SpeakerChanged`). On the website it is the other way round: the game stops when the phone is locked, but the lap that is already lined up would
+  play on for half a minute, so the page itself puts the sound to sleep.
+- **Numbers and dates speak English on every phone** (`Fmt.SpeakEnglish`, the first line of the start). Otherwise a German phone shows 12.345, a French one puts a sign between the
+  digits that our lettering doesn't have, and a Thai one lives in the year 2569, dates in the save included.
+- **A file on somebody's phone needs an end, and a no deletes it.** The statistics file could grow for ever, and it stayed after the player had switched statistics off.
+- **The first bite must not stutter.** A phone gets each kind of drawing ready the first time it is needed. `Fx.Rehearse` draws one invisible piece of every effect while the game is still opening.
+  A new kind of effect belongs in there too. And after a hiccup the game goes on where it was (`Time.maximumDeltaTime` 0.1): nobody gets bitten in a picture that was never shown.
+- **"Crash!!!" in a build is often just a full memory.** Look for "out of memory" in the log before looking for a mistake in the code. The compiler works on as many files at once as the
+  processor has threads, and a few of the made-up files need more than a gigabyte each. `BEE_BUILD_THREADS=2` keeps it at two, and a second try goes on where the first one stopped.
+- **Check the code only a phone runs.** `bash tools/quicktest/compile.sh all` also compiles the Android parts and the tests, in a minute, without Unity.
+- **Read the permissions in the finished package.** Every buzz would have failed silently on the phone: Unity never noticed that we talk to the motor, so VIBRATE was missing
+  (`Editor/AndroidPermissions.cs` adds it now). `aapt2 dump permissions` shows it in a second.
+- **Look at the picture before believing the number.** A stutter test reported a wonderfully smooth game; the browser was showing an empty page.

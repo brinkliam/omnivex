@@ -162,7 +162,7 @@ namespace OMX.Game
         void ShowGift()
         {
             Open("gift", ShowGift); var s = Services.Save; var now = DateTime.UtcNow; var p = Panel(18); p.style.width = Mathf.Min(560, PanelW - 20); p.style.alignItems = Align.Center; bool due = Daily.Claimable(s, now); int brood = Brood.Pending(s, now);
-            var no = IconBtn("ui_close", ShowLair, Skin.Red, 46, "back"); no.style.position = Position.Absolute; no.style.right = 8; no.style.top = 6; var pic = Box(); pic.pickingMode = PickingMode.Ignore; pic.style.height = Wide ? 118 : 150; pic.style.width = 200; pic.style.alignItems = Align.Center; pic.style.justifyContent = Justify.Center; pic.style.marginTop = Wide ? -52 : -40; Rays(pic, 330, Skin.A(Skin.Yellow, 0.6f)); var g = Icon("ui_gift", Wide ? 130 : 150); pic.Add(g); p.Add(pic); Loop(t => g.style.rotate = new Rotate(Mathf.Sin(t * 8) * 6 * Mathf.Clamp01(Mathf.Sin(t * 1.6f) * 3)));
+            var no = IconBtn("ui_close", Closes(ShowLair), Skin.Red, 46, "back"); no.style.position = Position.Absolute; no.style.right = 8; no.style.top = 6; var pic = Box(); pic.pickingMode = PickingMode.Ignore; pic.style.height = Wide ? 118 : 150; pic.style.width = 200; pic.style.alignItems = Align.Center; pic.style.justifyContent = Justify.Center; pic.style.marginTop = Wide ? -52 : -40; Rays(pic, 330, Skin.A(Skin.Yellow, 0.6f)); var g = Icon("ui_gift", Wide ? 130 : 150); pic.Add(g); p.Add(pic); Loop(t => g.style.rotate = new Rotate(Mathf.Sin(t * 8) * 6 * Mathf.Clamp01(Mathf.Sin(t * 1.6f) * 3)));
             void Paid(int n) { Audio.Play("coins", 1f); Haptics.Bump(); Services.Persist(); _giftSeen = true; ShowLair(); Toast("+" + n.ToString("N0") + " ESSENCE", null, Skin.Yellow, "ui_essence"); }
             if (due)
             {

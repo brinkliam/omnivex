@@ -157,7 +157,8 @@ namespace OMX.EditorTools
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel26;   // Android 8.0+: ~97% of active Play devices
             PlayerSettings.Android.targetSdkVersion = (AndroidSdkVersions)36;               // Google Play's current target-API requirement
             PlayerSettings.SetScriptingBackend(android, ScriptingImplementation.IL2CPP);
-            PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64 | AndroidArchitecture.ARMv7;   // 64-bit required; ARMv7 keeps old budget phones
+            // the store version also runs on old 32-bit phones; the one to try out is for today's phones only, which halves the time and the memory it takes to build
+            PlayerSettings.Android.targetArchitectures = bundle ? AndroidArchitecture.ARM64 | AndroidArchitecture.ARMv7 : AndroidArchitecture.ARM64;
             PlayerSettings.SetManagedStrippingLevel(android, ManagedStrippingLevel.Medium);
             PlayerSettings.SetIl2CppCodeGeneration(android, UnityEditor.Build.Il2CppCodeGeneration.OptimizeSpeed);
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);

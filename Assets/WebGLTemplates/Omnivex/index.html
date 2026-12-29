@@ -68,6 +68,11 @@
     const qs = new URLSearchParams(location.search);
     if (qs.get("dev") === "1" && (qs.get("device") === "mobile" || qs.get("device") === "desktop")) window.omxDeviceClass = qs.get("device");
 
+    // Another tab, another app or a locked phone: the game stops by itself. Its music has to be told: the lap that is already lined up would play on for half a minute.
+    const Sound = window.AudioContext || window.webkitAudioContext;
+    if (Sound) window.AudioContext = class extends Sound { constructor(...a) { super(...a); window.omxSound = this; } };
+    document.addEventListener("visibilitychange", () => { const s = window.omxSound; if (s) (document.hidden ? s.suspend() : s.resume()).catch(() => {}); });
+
     function showBanner(msg, type) {
       const w = document.getElementById("warning");
       const d = document.createElement("div");

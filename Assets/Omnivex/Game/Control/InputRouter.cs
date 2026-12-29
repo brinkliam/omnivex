@@ -19,6 +19,8 @@ namespace OMX.Game
         public Func<Vector2, bool> BlockedByUi;
         public event Action OnDash;
         public event Action OnPause;
+        /// <summary>The phone's Back button (Android sends it as Esc), Esc itself, or B on a gamepad.</summary>
+        public event Action OnBack;
         /// <summary>When set, steers instead of the player (used by the Editor's picture and balance checks).</summary>
         public Vector2? Autopilot;
 
@@ -75,7 +77,8 @@ namespace OMX.Game
                 if (kb.wKey.isPressed || kb.upArrowKey.isPressed) move.y += 1;
                 if (kb.sKey.isPressed || kb.downArrowKey.isPressed) move.y -= 1;
                 if (Enabled && (kb.spaceKey.wasPressedThisFrame || kb.leftShiftKey.wasPressedThisFrame)) OnDash?.Invoke();
-                if (kb.escapeKey.wasPressedThisFrame || kb.pKey.wasPressedThisFrame) OnPause?.Invoke();
+                if (kb.pKey.wasPressedThisFrame) OnPause?.Invoke();
+                if (kb.escapeKey.wasPressedThisFrame) OnBack?.Invoke();
             }
             var gp = Gamepad.current;
             if (gp != null)
@@ -84,6 +87,7 @@ namespace OMX.Game
                 if (s.sqrMagnitude > 0.04f) move += s;
                 if (Enabled && gp.buttonSouth.wasPressedThisFrame) OnDash?.Invoke();
                 if (gp.startButton.wasPressedThisFrame) OnPause?.Invoke();
+                if (gp.buttonEast.wasPressedThisFrame) OnBack?.Invoke();
             }
 
             var ts = Touchscreen.current;

@@ -328,7 +328,7 @@ namespace OMX.Game
             Player.Mods = Mods;
             Player.BeginRun(g); Player.BiomassScale = Stages.BiteWorth[1]; Player.Stage = 1; Player.Pace.Reset();
             Boss.HealthMul = Mods.BossHealth; Boss.DamageTakenMul = Mods.BossDamage; UI.DropNotes();
-            Rig.Yaw = 0; Rig.Target = Player.transform; Rig.SnapToTarget(); Rig.Cinematic(Vector3.zero, 10, 0);
+            Rig.Target = Player.transform; Rig.SnapToTarget(); Rig.Release();   // one long move from the home screen's close-up into the game, with the creature in the middle all the way
             Eco.Showing = false; Eco.SpawningEnabled = true; Eco.PreyTarget = Mathf.RoundToInt(58 * Mods.PreyMul); Eco.PredatorScale = Mods.PredatorScale; Eco.PredatorGrace = 25f;
             Eco.Populate(38); Crumbs?.BeginRun(Seed); Rig.Cam.farClipPlane = 600;
             RerollsLeft = Mods.FreeRerolls; _tookTwo = false; Picks = 1; SecondPick = false;
@@ -715,7 +715,7 @@ namespace OMX.Game
             State = RunState.StageClear;
             _clearT = 0; _prize = WorldPrize.Give(Services.Save, Stage, Achievements.Stat(Services.Save, "clear_s" + Stage) == 0);
             Player.Controllable = false;
-            Eco.SpawningEnabled = false;
+            Eco.SpawningEnabled = false; Projectiles.I.ClearHostile();
             UI.ShowHud(false);
             UI.BigTitle(ClearText[Stage].title, ClearText[Stage].line, 6f);
             Audio.Intensity = 0; Audio.Play("win", 0.9f, 1f); Haptics.Thud();
@@ -934,7 +934,12 @@ namespace OMX.Game
             });
         }
 
-        void OnApplicationFocus(bool focused) => Services?.Ads.AppPaused(!focused);
+        /// <summary>On a phone something slid over the game (the notifications, another app beside it): nobody is steering, so it waits.</summary>
+        void OnApplicationFocus(bool focused)
+        {
+            Services?.Ads.AppPaused(!focused);
+            if (!focused && Application.isMobilePlatform && Application.platform != RuntimePlatform.WebGLPlayer && State == RunState.Playing) Pause();
+        }
 
         void OnApplicationPause(bool paused)
         {

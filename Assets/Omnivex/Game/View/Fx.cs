@@ -37,6 +37,17 @@ namespace OMX.Game
             foreach (var p in new[] { _puff, _drop, _chip, _bub }) p.GetComponent<ParticleSystemRenderer>().sortingFudge = p == _puff ? 4 : 0;
         }
 
+        /// <summary>
+        /// One invisible piece of everything, drawn while the game is still opening. A phone gets each kind of drawing ready the first time it is needed,
+        /// and that would otherwise be the first bite, the first dash and the first red ring: a stutter each time.
+        /// </summary>
+        public void Rehearse(Vector3 at)
+        {
+            foreach (var ps in new[] { _puff, _drop, _chip, _bub, _spark, _glint, _star }) ps.Emit(new ParticleSystem.EmitParams { position = at, startColor = Color.clear, startSize = 0.01f, startLifetime = 0.3f }, 1);
+            Ring(at, Color.clear, 0.01f, 0.01f, 0.3f); Lightning(at, at + Vector3.right * 0.01f, Color.clear);
+            Graphics.RenderMesh(new RenderParams(Mats.Paint(Color.clear, 2)), MeshKit.QuadXZ(), 0, Matrix4x4.TRS(at, Quaternion.identity, Vector3.one * 0.01f));
+        }
+
         // ---------------------------------------------------------------- systems
 
         static AnimationCurve Curve(float a, float b, float c) => new AnimationCurve(new Keyframe(0, a), new Keyframe(0.55f, b), new Keyframe(1, c));

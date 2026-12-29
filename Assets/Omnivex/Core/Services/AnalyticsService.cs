@@ -30,7 +30,8 @@ namespace OMX.Core
         static string Esc(string s) => (s ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\n", " ");
     }
 
-    public interface IAnalyticsSink { void Write(AnalyticsEvent e); void Flush(); }
+    /// <summary>Forget: the player said no, so what was written before goes too.</summary>
+    public interface IAnalyticsSink { void Write(AnalyticsEvent e); void Flush(); void Forget(); }
 
     /// <summary>
     /// Consent-aware analytics. Nothing is recorded until the player consents, no personal data is collected, and the
@@ -58,7 +59,8 @@ namespace OMX.Core
         public void SetConsent(bool consent)
         {
             Consent = consent;
-            if (!consent) Recent.Clear();
+            if (consent) return;
+            Recent.Clear(); foreach (var s in _sinks) s.Forget();
         }
 
         public void Track(string name, params (string key, string value)[] parameters)
@@ -91,5 +93,6 @@ namespace OMX.Core
         public readonly List<AnalyticsEvent> Events = new List<AnalyticsEvent>();
         public void Write(AnalyticsEvent e) => Events.Add(e);
         public void Flush() { }
+        public void Forget() => Events.Clear();
     }
 }

@@ -84,6 +84,7 @@ namespace OMX.Game
                     if (d.Ca.loadState != AudioDataLoadState.Loaded || (d.Cb != null && d.Cb.loadState != AudioDataLoadState.Loaded)) return;
                     d.Ready = true; d.Next = t + 0.12;
                 }
+                if (d.Next > t + d.Len + 3) Again(d);   // the clock has started over
                 if (t > d.Next - 1.5)
                 {
                     if (d.Next < t) d.Next = t + 0.06;   // the app slept through the hand-over
@@ -94,6 +95,10 @@ namespace OMX.Game
                 for (int i = 0; i < 2; i++) { d.A[i].volume = v * volA; if (d.B[i] != null) d.B[i].volume = v * volB; }
             }
             static void Lap(AudioSource s, AudioClip c, double at) { s.Stop(); s.clip = c; s.PlayScheduled(at); }
+
+            /// <summary>Earphones in or out: the phone has stopped everything that played, and its sound clock may have started over.</summary>
+            public void Again() { Again(Now); Again(Old); }
+            static void Again(Deck d) { if (!d.Ready) return; for (int i = 0; i < 2; i++) { d.A[i].Stop(); if (d.B[i] != null) d.B[i].Stop(); } d.Next = 0; }
         }
 
         static AudioSource Source(GameObject on) { var s = on.AddComponent<AudioSource>(); s.playOnAwake = false; s.loop = false; s.spatialBlend = 0; s.volume = 0; s.priority = 0; return s; }
@@ -140,7 +145,11 @@ namespace OMX.Game
             for (int i = 0; i < 20; i++) { var s = Source(gameObject); s.priority = 128; _pool.Add(s); }
             _music = new Channel(gameObject, true); _amb = new Channel(gameObject, false) { Fade = 2.2f };
             SetWorld(1, false);
+            AudioSettings.OnAudioConfigurationChanged += SpeakerChanged; Debug.Log($"[OMX] Sound: {AudioSettings.outputSampleRate} Hz, steps of {AudioSettings.GetConfiguration().dspBufferSize}");
         }
+
+        void OnDestroy() => AudioSettings.OnAudioConfigurationChanged -= SpeakerChanged;
+        void SpeakerChanged(bool device) { _music?.Again(); _amb?.Again(); }
 
         AudioSource Voice()
         {

@@ -40,6 +40,17 @@ Steps for Liam, in order. Items marked 🔧 are already done in the repo; everyt
 2. Testing → Internal testing → Create release, then upload the AAB. Accept **Play App Signing** (Google holds the app key; your keystore is the upload key).
 3. Add yourself as a tester and install from the opt-in link. Check that purchases show real prices (licence testers aren't charged), and that test ads load.
 
+### What to try on a real phone (15 minutes)
+Everything here has been played on the computer; only a real phone shows how it feels in the hand.
+1. PLAY, steer with your thumb, dash with the orange button. Is it smooth?
+2. Eat until EVOLVE! and pick a power. Then meet the Jelly Queen and beat her.
+3. Turn the phone upright and back while you play.
+4. Press Back (or swipe in from the edge) in a menu, in the game and on the home screen: one step back each time, and it asks before it leaves.
+5. Pull down the notifications while you play, and switch to another app: the game waits for you on the pause card.
+6. Tap every purple button that says AD. Until launch it shows a test ad and still pays out.
+7. Settings: sounds, vibration, screen shake.
+8. After 15 minutes: is the phone still cool, and the game still smooth?
+
 ## 6. Closed test (recommended; organization accounts are exempt from the 12-tester rule)
 - Accounts created after Nov 2023 as **personal** need 12+ testers opted in for 14 continuous days before production access. **Organization accounts are exempt.**
 - Even so, run a small closed test (friends and family, 1–2 weeks) for crash and ANR data from real phones. Watch Android vitals: ANR rate under 0.47% and crash rate under 1.09%.

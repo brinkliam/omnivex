@@ -100,7 +100,7 @@ namespace OMX.EditorTools
                         if (_it == null) { Finish("INTERRUPTED"); return; }
                         if (Time.frameCount == _lastFrame) return;
                         _lastFrame = Time.frameCount;
-                        EveryFrame();
+                        EveryFrame(); Follow();
                         if (!_it.MoveNext()) Finish("OK");
                         break;
                 }
@@ -358,9 +358,19 @@ namespace OMX.EditorTools
             foreach (var c in v.Children()) s += " " + Words(c); return s;
         }
 
+        /// <summary>How far from the middle of the picture the creature has been since the last look: parts of the picture, left to right and bottom to top.</summary>
+        static Rect _been; static bool _seen;
+        static void Follow()
+        {
+            if (_run == null || _rig == null || _run.State != RunState.Playing || _rig.FrameAlso.HasValue || (_rig.Framed && _run.RunTime > 2)) return;
+            Vector2 v = _rig.Cam.WorldToViewportPoint(_run.Player.transform.position); if (!_seen) { _been = new Rect(v, Vector2.zero); _seen = true; return; }
+            _been.min = Vector2.Min(_been.min, v); _been.max = Vector2.Max(_been.max, v);
+        }
+
         /// <summary>How the run is going, in one line.</summary>
         static void Where()
         {
+            if (_seen) _log.Add($"in the picture: {_been.xMin:0.00} to {_been.xMax:0.00} across, {_been.yMin:0.00} to {_been.yMax:0.00} up"); _seen = false;
             var p = _run.Player; var g = p.Genome; var b = _run.ActiveBoss;
             _log.Add($"t {_run.RunTime:0} stage {_run.Stage} {_run.State} biomass {g.BiomassTotal:0} ({100 * GrowthPace.Progress(_run.Stage, g.BiomassTotal):0}% of the way) r {p.Radius:0.00} appetite {p.Pace.Appetite(_run.Stage):0.0} powers {g.Evolutions}+{g.PendingEvolutions} eaten {p.Kills} chain {Feel.I.Meter.Combo}/{Feel.I.Meter.Best} feasts {Feel.I.Meter.Feasts} hp {p.Health:0}/{p.MaxHealth:0} hits {p.Hits} for {p.Hurts:0} armour {100 * p.Genome.Current.Armor:0}% stars {_run.Military.Stars}{(b.Active ? $" BOSS {b.Hp:0}/{b.MaxHp:0}" : "")} pos {p.transform.position} live {_run.Eco.Live.Count}");
         }

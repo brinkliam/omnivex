@@ -45,7 +45,7 @@ namespace OMX.Game
 #endif
         }
 
-        /// <summary>Never called. Unity adds the VIBRATE permission to the Android app when it sees this API in use.</summary>
+        /// <summary>Never called. It should make Unity add the VIBRATE permission, but does not: Editor/AndroidPermissions.cs does it.</summary>
         static void KeepPermission()
         {
 #if UNITY_ANDROID

@@ -67,6 +67,11 @@ namespace OMX.Game
             _cinFocus = focus; _cinDist = distance; _cinTarget = weight; _cinPitch = pitch; Posing = null;
         }
 
+        /// <summary>Ends a framed shot where it stands: the camera glides from there back to the creature.</summary>
+        public void Release() { _cinTarget = 0; Posing = null; }
+        /// <summary>A framed shot is on, or still fading out.</summary>
+        public bool Framed => _cinWeight > 0;
+
         /// <summary>A portrait: all of something, from its feet to the top of its head, standing a little low so that its name fits above it.</summary>
         public void Portrait(Bounds b, float pitch)
         {

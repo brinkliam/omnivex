@@ -18,7 +18,7 @@ namespace OMX.Game
         PanelSettings _ps;
         VisualElement _root, _safe, _hud, _pops, _screens, _titles, _toasts, _flash, _adLayer;
         float _flashA; Color _flashC;
-        bool _photo, _modalOpen;
+        bool _photo, _modalOpen, _awake = true;
         int _uiShort;
 
         /// <summary>Width and height of the usable area in interface units.</summary>
@@ -63,7 +63,8 @@ namespace OMX.Game
             _adLayer = Fill(Box()); _adLayer.pickingMode = PickingMode.Ignore; _root.Add(_adLayer);
 
             InputRouter.I.BlockedByUi = BlocksPointer;
-            InputRouter.I.OnPause += () => { if (Run.State == RunState.Playing) Run.Pause(); else if (Run.State == RunState.Paused) Run.Resume(); };
+            InputRouter.I.OnPause += () => { if (_photo || _photoT < 0.05f) return; if (Run.State == RunState.Playing) Run.Pause(); else if (Run.State == RunState.Paused) Run.Resume(); };
+            InputRouter.I.OnBack += GoBack;
             InputRouter.I.OnDash += () => Player.Dash();
             Services.MockAds.Presenter = ShowTestAd;
             Services.Ads.OnTimedOut += _ => { _abortTestAd?.Invoke(); Toast("AD UNAVAILABLE", "No reward this time", Skin.Soft); };
@@ -200,6 +201,8 @@ namespace OMX.Game
         {
             if (_root == null) return;
             float dt = Mathf.Min(0.1f, Time.unscaledDeltaTime); DeviceInfo.FullscreenButton(_screen == "home");
+            // while you play the screen stays bright; on the home screen, the pause card and the results the phone may go to sleep as usual
+            bool busy = Run.State != RunState.Lair && Run.State != RunState.Paused && Run.State != RunState.Results; if (busy != _awake) { _awake = busy; Screen.sleepTimeout = busy ? SleepTimeout.NeverSleep : SleepTimeout.SystemSetting; }
             // scale by real screen size: phones get a compact canvas, tablets scale with their size (DeviceInfo.UiShortSide)
             _ps.match = DeviceInfo.W >= DeviceInfo.H ? 1 : 0;
             int ui = DeviceInfo.UiShortSide;
@@ -343,7 +346,8 @@ namespace OMX.Game
                 Time.timeScale = 0; Audio.Play("ding", 0.6f);
                 if (Application.platform != RuntimePlatform.WebGLPlayer) StartCoroutine(CaptureNextFrame());
             }
-            else Time.timeScale = _photoScale;
+            // the app may have been put away meanwhile (then the pause card waits underneath), or the picture was taken in the slow blink of a hard bite
+            else if (Run.State != RunState.Paused) Time.timeScale = Run.State == RunState.Playing ? 1 : _photoScale;
         }
 
         System.Collections.IEnumerator CaptureNextFrame()

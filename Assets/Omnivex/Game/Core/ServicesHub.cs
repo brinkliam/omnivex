@@ -23,7 +23,7 @@ namespace OMX.Game
         public void Delete(string path) { if (UsePrefs) PlayerPrefs.DeleteKey(path); else if (File.Exists(P(path))) File.Delete(P(path)); }
     }
 
-    /// <summary>Appends analytics as JSON lines locally until a real backend (consent-gated) is connected.</summary>
+    /// <summary>Appends analytics as JSON lines locally until a real backend (consent-gated) is connected. Starts over when the file gets big.</summary>
     public sealed class LocalFileSink : IAnalyticsSink
     {
         readonly string _path;
@@ -33,8 +33,14 @@ namespace OMX.Game
         public void Flush()
         {
             if (_buf.Length == 0 || Application.platform == RuntimePlatform.WebGLPlayer) { _buf.Clear(); return; }
-            try { File.AppendAllText(_path, _buf.ToString()); } catch (Exception ex) { Debug.LogWarning("[OMX] analytics flush failed: " + ex.Message); }
+            try { var f = new FileInfo(_path); if (f.Exists && f.Length > Most) f.Delete(); File.AppendAllText(_path, _buf.ToString()); } catch (Exception ex) { Debug.LogWarning("[OMX] analytics flush failed: " + ex.Message); }
             _buf.Clear();
+        }
+        const long Most = 512 * 1024;
+        public void Forget()
+        {
+            _buf.Clear(); if (Application.platform == RuntimePlatform.WebGLPlayer) return;
+            try { if (File.Exists(_path)) File.Delete(_path); } catch (Exception ex) { Debug.LogWarning("[OMX] analytics file not removed: " + ex.Message); }
         }
     }
 

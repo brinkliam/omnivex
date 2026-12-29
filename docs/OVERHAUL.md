@@ -36,8 +36,9 @@ the scripts in `tools/`.
   tiny ones "name~~" (`SMALL`, `FARTHEST` in `build.py`; a module's own `FAR` sculpts win).
   `slimshow.py <module> <out.png> <names>` shows sculpted, near and light versions side by side.
 - **Sound:** `tools/audio`, same Python.
-- **Compile check without Unity (about a minute):** `bash tools/quicktest/compile.sh editor`
-- **Rule tests without Unity (about 40 s):** `bash tools/quicktest/run.sh [part of a name]`
+- **Compile check without Unity (about a minute):** `bash tools/quicktest/compile.sh all` (with the parts only a phone runs, and the tests)
+- **Rule tests without Unity (about 40 s):** `bash tools/quicktest/run.sh [part of a name]`. Where Windows only runs programs it knows, it blocks this one;
+  then `unity test . --mode EditMode -o Logs/test-results.xml` (three minutes) does the same.
 - **Do all sounds and icons exist that the code asks for (a second):** `node tools/quicktest/names.js`
 - **Pictures of the real game without a build:** `bash tools/photo.sh look1`, then write commands into
   `Logs/look/request.txt`. The pictures and `done.txt` (with every game error) appear next to it. The commands are the
@@ -48,4 +49,6 @@ the scripts in `tools/`.
 - **Playing the finished website build:** `node tools/web/drive.mjs --size=915x412 --dpr=1.5` starts an invisible browser that says it is a phone and plays
   `Builds/Web` (or `--site=https://...`) at full speed. Write commands into `Logs/web/request.txt`: `tap x y`, `stick angle seconds`, `wander 20`, `shot name`, `fps 5`
   (pictures a second, draws, triangles), `listen 5` (how loud it is), `size 412 915`, `log`, `bad` (every error of the page), `quit`.
+- **Builds:** `BEE_BUILD_THREADS=2 unity run . --no-tail --log-file Logs/<new name>.log -- -executeMethod OMX.EditorTools.ProjectSetup.BuildAndroid` (or `BuildWeb`, `BuildAndroidBundle`).
+  Two compile jobs at a time fit into this computer's memory, four don't when other programs are open. The phone version to try out is for 64-bit phones only; the Play bundle also has the 32-bit one.
 - **One Unity Editor at a time** on this computer, over all projects. Two do not fit into its memory.

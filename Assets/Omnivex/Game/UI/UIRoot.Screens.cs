@@ -32,7 +32,7 @@ namespace OMX.Game
         void ClearScreens()
         {
             Tw.Stop(_screens); _loops.Clear(); _screens.Clear(); _screens.pickingMode = PickingMode.Ignore;
-            _modalOpen = false; _screen = null; _again = null; _scroll = null; _noteTop = 10;
+            _modalOpen = false; _screen = null; _again = null; _back = null; _scroll = null; _noteTop = 10;
             // drop any focus or capture left by the closed screen, so the next one (or the game) always gets input
             UnityEngine.EventSystems.EventSystem.current?.SetSelectedGameObject(null);
             _root.panel?.focusController?.focusedElement?.Blur();
@@ -42,6 +42,37 @@ namespace OMX.Game
         void Open(string key, Action again)
         {
             _fresh = _screen != key; _scrollAt = _fresh || _scroll == null ? Vector2.zero : _scroll.scrollOffset; ClearScreens(); _screen = key; _again = again;
+        }
+
+        // ------------------------------------------------------------------ the phone's Back button
+
+        Action _back; float _backFrom, _leaveAsked = -9;
+
+        /// <summary>What Back does on the screen that is being built: the same as its red cross. Not in the first moment, so pressing twice doesn't skip two screens.</summary>
+        Action Closes(Action close, float after = 0.25f) { _back = close; if (_fresh) _backFrom = Time.unscaledTime + after; return close; }
+
+        /// <summary>
+        /// One step back: out of photo mode, out of the open menu, from the game to the pause card and back again. Cards that need an answer
+        /// (birthday, statistics, which power, a second chance, a prize) stay, and so do ads. On the home screen Back leaves the game, after asking.
+        /// </summary>
+        void GoBack()
+        {
+            if (_photo || _photoT < 0.05f) { if (_photoT > 0.35f) TogglePhoto(false); return; }
+            if (_adLayer.childCount > 0) return;
+            if (_back != null) { if (Time.unscaledTime < _backFrom) return; Audio.Play("back", 0.8f); _back(); return; }
+            if (Run.State == RunState.Playing) Run.Pause(); else if (_screen == "home") Leave();
+        }
+
+        /// <summary>Android only: the game steps aside exactly as with the Home button, so nothing is lost and it opens again in a blink.</summary>
+        void Leave()
+        {
+            if (Application.platform != RuntimePlatform.Android && !Application.isEditor) return;
+            if (Time.unscaledTime - _leaveAsked > 3) { _leaveAsked = Time.unscaledTime; DropNotes(); Toast("LEAVE THE GAME?", "Press Back once more", Skin.Teal, "ui_back"); return; }
+            _leaveAsked = -9;
+#if UNITY_ANDROID && !UNITY_EDITOR
+            try { using var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer"); using var act = player.GetStatic<AndroidJavaObject>("currentActivity"); act.Call<bool>("moveTaskToBack", true); }
+            catch (Exception e) { Debug.LogWarning("[OMX] Could not step aside: " + e.Message); Application.Quit(); }
+#endif
         }
 
         /// <summary>An element's entrance, skipped when the screen is only redrawn.</summary>
@@ -77,7 +108,7 @@ namespace OMX.Game
             var left = Row(); left.Add(Icon(icon, 54)); var t = new Big(title, 35, Color.white, TextAnchor.MiddleLeft); t.style.marginLeft = 6; left.Add(t); head.Add(left);
             var right = Row(); head.Add(right); bool two = pills.Length > 1 && w < 640; VisualElement money = right; if (two) { money = Row(Justify.Center); money.style.marginTop = 4; money.style.flexShrink = 0; p.Add(money); }
             foreach (var x in pills) { x.style.marginLeft = 10; x.style.marginRight = 4; money.Add(x); }
-            var no = IconBtn("ui_close", close, Skin.Red, 50, "back"); no.style.marginRight = -4; right.Add(no);
+            var no = IconBtn("ui_close", Closes(close), Skin.Red, 50, "back"); no.style.marginRight = -4; right.Add(no);
             var sv = Scroll(); sv.style.marginTop = 6; p.Add(sv); foot = Row(Justify.Center, true); foot.style.flexShrink = 0; foot.style.marginTop = 4; p.Add(foot);
             Backdrop(0.62f).Add(p); In(p, 0, 0.82f, 34); return sv;
         }
@@ -270,7 +301,7 @@ namespace OMX.Game
             info.Add(Icon("hero" + CreatureBody.FormFor(g.Tier), Wide ? 128 : 150)); info.Add(new Big(Genome.TierNames[g.Tier].ToUpperInvariant() + "  ·  " + Fmt.Size(Run.Stage, Player.Radius), 24, Skin.Yellow));
             info.Add(Spacer(6)); if (g.Levels.Count > 0) info.Add(Powers(g, 50)); else info.Add(Text("No powers yet. Eat to evolve!", 15, Skin.Soft, TextAnchor.MiddleCenter));
             var b = Box(); b.style.alignItems = Align.Stretch; b.style.width = 280; b.style.marginLeft = Wide ? 14 : 0; b.style.marginTop = Wide ? 0 : 10; both.Add(b);
-            b.Add(Btn("RESUME", Run.Resume, Skin.Green, 32, "ui_play"));
+            b.Add(Btn("RESUME", Closes(Run.Resume), Skin.Green, 32, "ui_play"));
             b.Add(AdBtn("FRENZY", "+50% growth for 90 seconds", Placements.FeedingFrenzy, () => { Run.Resume(); Run.ActivateFrenzy(); }, 21, 0, Player.FrenzyTime <= 0));
             b.Add(Btn("SETTINGS", () => ShowSettings(ShowPause), Skin.Blue, 21, "ui_gear")); b.Add(Btn("END RUN", Run.Abandon, Skin.Red, 21, null, 0, "back"));
             Backdrop(0.55f).Add(p); In(p);
@@ -415,7 +446,7 @@ namespace OMX.Game
             var goal = Box(); goal.pickingMode = PickingMode.Ignore; goal.style.flexGrow = 1; goal.style.flexShrink = 1; goal.style.flexBasis = 0; goal.style.marginRight = 10; next.Add(goal);
             string say = afford > 0 ? $"You can buy {afford} upgrade{(afford == 1 ? "" : "s")} in the LAB. Stronger every run!" : r.Cleared ? "The next world is waiting." : r.BossKilled ? "One boss down. The next world is close!" : way >= 1 ? "You met " + Stages.Bosses[r.Stage] + ". Bite back next time!" : $"{way * 100:0}% of the way to {Stages.Bosses[r.Stage]}";
             goal.Add(Text(say, 15, afford > 0 ? Skin.Yellow : Color.white)); if (!r.Cleared && !r.BossKilled) { var gb = Bar(Skin.Pink, 18, way); gb.style.marginTop = 4; gb.style.marginRight = 26; goal.Add(gb); var bi = At(Icon("boss" + r.Stage, 56), null, null, -8, -12); goal.Add(bi); }
-            var go = Btn("CONTINUE", () => { _eggNext = r.LevelsUp > 0; Run.LeaveResults(); }, Skin.Green, wide ? 29 : 28, null, 200); next.Add(go); In(go, 1.0f);
+            var go = Btn("CONTINUE", Closes(() => { _eggNext = r.LevelsUp > 0; Run.LeaveResults(); }, 1.6f), Skin.Green, wide ? 29 : 28, null, 200); next.Add(go); In(go, 1.0f);
             if (!_fresh) return; if (r.Cleared || best || r.LevelsUp > 0) { Audio.Play("win", 0.7f, 1.05f); Tw.After(_screens, 0.3f, () => { Party(bg, PanelW * 0.25f, PanelH * 0.4f, 24); Party(bg, PanelW * 0.75f, PanelH * 0.4f, 24); }); }
         }
 
@@ -436,7 +467,7 @@ namespace OMX.Game
             bg.Add(Text(format == AdFormat.Rewarded ? "Reward: " + Rewards.Describe(Services.Ads.Config.Get(placement)?.rewardId) : "A short break between two runs", 19, Color.white, TextAnchor.MiddleCenter));
             var count = new Big("3", 54, Color.white); bg.Add(count); var row = Row(Justify.Center); bg.Add(row);
             float prevScale = Time.timeScale; Time.timeScale = 0; bool finished = false;
-            void Close() { _adLayer.Clear(); _adLayer.pickingMode = PickingMode.Ignore; Time.timeScale = prevScale; }
+            void Close() { _adLayer.Clear(); _adLayer.pickingMode = PickingMode.Ignore; if (Run.State != RunState.Paused) Time.timeScale = prevScale; }   // put away during the ad: the pause card waits underneath
             // if the ad manager gives up on this ad (timeout), close the overlay without reporting a result
             _abortTestAd = () => { if (finished) return; finished = true; Close(); };
             void Finish(AdResult res, bool earned) { if (finished) return; finished = true; Close(); done(res, earned); }

@@ -7,6 +7,34 @@ using UnityEngine;
 
 namespace OMX.Tests
 {
+    public class SaidNoTests
+    {
+        [Test] public void SayingNoForgetsWhatWasRecordedBefore()
+        {
+            var an = new AnalyticsService(new SystemClock(), true, "s"); var file = new MemorySink(); an.AddSink(file); an.Track("run_end"); Assert.AreEqual(1, file.Events.Count); Assert.AreEqual(1, an.Recent.Count);
+            an.SetConsent(false); an.Track("run_end"); Assert.AreEqual(0, file.Events.Count); Assert.AreEqual(0, an.Recent.Count);
+            an.SetConsent(true); an.Track("run_end"); Assert.AreEqual(1, file.Events.Count);
+        }
+    }
+
+    public class LanguageTests
+    {
+        [Test] public void NumbersAndDatesAreTheSameOnEveryPhone()
+        {
+            var was = System.Globalization.CultureInfo.CurrentCulture; var ui = System.Globalization.CultureInfo.CurrentUICulture; var day = new DateTime(2026, 12, 29, 10, 0, 0, DateTimeKind.Utc);
+            try
+            {
+                foreach (var name in new[] { "de-DE", "fr-FR", "th-TH", "ar-SA", "hi-IN" })
+                {
+                    System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo(name); Fmt.SpeakEnglish();
+                    Assert.AreEqual("12,345", 12345.ToString("N0"), name); Assert.AreEqual("2026-12-29", day.ToString("yyyy-MM-dd"), name); Assert.AreEqual(0.5f, float.Parse("0.5"), name);
+                    var s = new SaveData(); Assert.IsTrue(Daily.Claimable(s, day), name); Daily.Claim(s, day); Assert.IsFalse(Daily.Claimable(s, day), name); Assert.IsTrue(Daily.Claimable(s, day.AddDays(1)), name);
+                }
+            }
+            finally { System.Globalization.CultureInfo.CurrentCulture = was; System.Globalization.CultureInfo.CurrentUICulture = ui; System.Globalization.CultureInfo.DefaultThreadCurrentCulture = null; System.Globalization.CultureInfo.DefaultThreadCurrentUICulture = null; }
+        }
+    }
+
     public class GenomeTests
     {
         [Test] public void FeedingGrowsBiomassAndRadiusMonotonically()

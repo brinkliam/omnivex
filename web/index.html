@@ -68,6 +68,11 @@
     const qs = new URLSearchParams(location.search);
     if (qs.get("dev") === "1" && (qs.get("device") === "mobile" || qs.get("device") === "desktop")) window.omxDeviceClass = qs.get("device");
 
+    // Another tab, another app or a locked phone: the game stops by itself. Its music has to be told: the lap that is already lined up would play on for half a minute.
+    const Sound = window.AudioContext || window.webkitAudioContext;
+    if (Sound) window.AudioContext = class extends Sound { constructor(...a) { super(...a); window.omxSound = this; } };
+    document.addEventListener("visibilitychange", () => { const s = window.omxSound; if (s) (document.hidden ? s.suspend() : s.resume()).catch(() => {}); });
+
     function showBanner(msg, type) {
       const w = document.getElementById("warning");
       const d = document.createElement("div");
@@ -79,9 +84,9 @@
 
     const config = {
       arguments: [],
-      dataUrl: "Build/28d6b67690b1781d59d926cb204a8f9a.data.unityweb",
+      dataUrl: "Build/4fb1bdb78c7dd999ec16a5ca350c7d55.data.unityweb",
       frameworkUrl: "Build/53b6a816fc8725113ebb9856f84c7919.framework.js.unityweb",
-      codeUrl: "Build/bec377c5103475449a61db1dfb21d8fb.wasm.unityweb",
+      codeUrl: "Build/aa09c8e9ae1b2e2e34e0ed18e11bab99.wasm.unityweb",
       streamingAssetsUrl: "StreamingAssets",
       companyName: "Brink Software Solutions",
       productName: "Omnivex",
@@ -120,7 +125,7 @@
     };
 
     const script = document.createElement("script");
-    script.src = "Build/0f85b75ce00aa788e17dac74fbfaa104.loader.js";
+    script.src = "Build/0cb14c713be2ec2d154294c5dcc69271.loader.js";
     script.onload = () => {
       createUnityInstance(canvas, config, (p) => { document.getElementById("fill").style.width = (4 + 96 * p) + "%"; })
         .then((instance) => {

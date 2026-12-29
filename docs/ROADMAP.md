@@ -150,4 +150,4 @@ Everything the player sees and hears was made again, and the game around it was 
   houses hid a boss walking in; daily goals could ask for things out of reach.
 - **Played as a website before release** (invisible phone, `tools/web`): 55 to 60 pictures a second in all five worlds. Fixed from that: the camera behind the near edge of the pond, jagged shadows
   from the rim, blurry rocks, hard edges in painted light, the arrow on top of the boss bar, messages that came too late, too loud moments, the full-screen button over DONE, a slow start.
-- **Tests:** 111/111 EditMode tests pass.
+- **Tests:** 113/113 EditMode tests pass.
