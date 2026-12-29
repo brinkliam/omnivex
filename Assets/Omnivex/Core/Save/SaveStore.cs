@@ -110,6 +110,13 @@ namespace OMX.Core
             if (d.achievements == null) d.achievements = new List<string>();
             if (d.lastSeenUtc == null) d.lastSeenUtc = "";
             if (fromVersion < 2) { d.startStage = 1; d.ascensionUnlocked = 0; d.ascension = 0; }
+            // v3: levels, eggs, hats, album
+            if (d.hats == null) d.hats = new List<string>();
+            if (d.eaten == null) d.eaten = new List<KeyValue>();
+            if (d.hints == null) d.hints = new List<string>();
+            if (d.hat == null) d.hat = "";
+            if (d.level < 1) d.level = 1;
+            if (fromVersion < 3 && d.runs > 0) d.eggs += Math.Min(3, 1 + d.runs / 5);   // a thank-you for everyone who was here before eggs were
             d.version = SaveData.CurrentVersion;
         }
     }

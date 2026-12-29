@@ -101,9 +101,24 @@ namespace OMX.Tests
             Assert.Greater(alloy, 100, "an Alloy diet surfaces Alloy mutations once the town is reached");
         }
 
+        [Test] public void StartingInALaterWorldLeavesNoPowerOut()
+        {
+            for (int s = 2; s <= Stages.Count; s++)
+            {
+                var rng = new Rng(s); var g = new Genome(); g.Arrive(s); g.GrowSilently(Stages.StartBiomass[s], rng); int fewest = 99;
+                Assert.IsTrue(MutationCatalog.All.All(m => m.RequiresFlag == null || g.Flags.Contains(m.RequiresFlag) || (s == 2 && m.RequiresFlag == "bastion_core")), "a creature in world " + s + " has everything open that comes before it");
+                for (int n = g.ThresholdsCrossed + 1; Genome.EvolutionThreshold(n) <= Stages.BossAt[Stages.Count]; n++)
+                {
+                    g.GrantEvolution(); if (n % 9 == 0) g.GrantEvolution();   // and a boss's gift now and then
+                    while (g.PendingEvolutions > 0) { var o = Evolution.Offer(g, rng); fewest = System.Math.Min(fewest, o.Count); if (o.Count == 0) g.SkipEvolution(); else g.Apply(o[0].Id); }
+                }
+                Assert.GreaterOrEqual(fewest, 3, "there is a real choice up to the very last boss, starting in world " + s);
+            }
+        }
+
         [Test] public void LateEvolutionsSpaceOut()
         {
-            for (int n = 13; n < 30; n++) Assert.Greater(Genome.EvolutionThreshold(n) - Genome.EvolutionThreshold(n - 1), Genome.EvolutionThreshold(12) - Genome.EvolutionThreshold(11));
+            for (int n = 14; n < 60; n++) Assert.Greater(Genome.EvolutionThreshold(n + 1) - Genome.EvolutionThreshold(n), Genome.EvolutionThreshold(n) - Genome.EvolutionThreshold(n - 1));
         }
 
         [Test] public void EveryMutationHasAPartAndARealEffect()
@@ -236,6 +251,19 @@ namespace OMX.Tests
             Assert.AreNotEqual(LoadOutcome.Loaded, o);
         }
 
+        [Test] public void OldPlayersGetEggsAndKeepEverything()
+        {
+            var fs = new MemoryFileStore(); var st = Make(fs);
+            string json = "{\"version\":2,\"essence\":420,\"runs\":7,\"bestStage\":3,\"skins\":[\"abyssal\",\"ember\"],\"skin\":\"ember\",\"eons\":4}";
+            fs.Files["s.json"] = "OMX|2|" + SaveStore.Checksum(json).ToString("x8") + "|" + json;
+            var d = st.Load(out var o);
+            Assert.AreEqual(LoadOutcome.Loaded, o);
+            Assert.AreEqual(420, d.essence); Assert.AreEqual("ember", d.skin); Assert.AreEqual(3, d.bestStage); Assert.AreEqual(4, d.eons);
+            Assert.AreEqual(1, d.level); Assert.AreEqual(2, d.eggs, "a thank-you for old players");
+            Assert.IsNotNull(d.hats); Assert.IsNotNull(d.eaten); Assert.IsNotNull(d.hints); Assert.AreEqual("", d.hat);
+            st.Save(d); Assert.AreEqual(2, st.Load(out _).eggs, "only once");
+        }
+
         [Test] public void MigrationFillsMissingFields()
         {
             var fs = new MemoryFileStore(); var st = Make(fs);
@@ -259,7 +287,7 @@ namespace OMX.Tests
             var mock = new MockAdProvider();
             var gate = new Gate();
             var ads = new AdManager(AdConfig.Default(), mock, clock, ent, an, gate);
-            ads.Initialize();
+            ads.Initialize(Grown.Up());
             return (ads, mock, clock, gate, ent, an);
         }
 
@@ -373,7 +401,7 @@ namespace OMX.Tests
             var an = new AnalyticsService(clock, true, "t");
             var mock = new MockAdProvider { NeverCallBack = true };
             var ads = new AdManager(AdConfig.Default(), mock, clock, new EntitlementStore(true, an), an, new Gate());
-            ads.Initialize();
+            ads.Initialize(Grown.Up());
             return (ads, mock, clock);
         }
 
@@ -418,13 +446,19 @@ namespace OMX.Tests
             System.Action<AdResult, bool> late = null;
             var mock = new MockAdProvider { Presenter = (id, f, done) => late = done };
             var ads = new AdManager(AdConfig.Default(), mock, clock, new EntitlementStore(true, an), an, new Gate());
-            ads.Initialize();
+            ads.Initialize(Grown.Up());
             int rewards = 0;
             ads.ShowRewarded(Placements.DoubleEssence, _ => rewards++);
             clock.Now += 31; ads.Tick();
             late(AdResult.Completed, true);
             Assert.AreEqual(0, rewards);
         }
+    }
+
+    /// <summary>A grown-up who has answered every question.</summary>
+    static class Grown
+    {
+        public static ConsentDecision Up() => new ConsentDecision { Audience = Audience.For(AgeBand.Adult), CanRequestAds = true };
     }
 
     public class ConsentTests
@@ -439,23 +473,34 @@ namespace OMX.Tests
             gate.OnResolved += d => { an.SetConsent(d.Analytics); ads.Initialize(d); };
             Assert.IsFalse(ads.CanShow(Placements.DoubleEssence, out var why));
             Assert.AreEqual("ads not initialised", why);
-            gate.Resolve(true, false);
+            gate.Resolve(Audience.For(AgeBand.Unknown), true, true);
+            Assert.IsFalse(gate.Resolved, "no age, no decision");
+            Assert.IsFalse(mock.Started);
+            gate.Resolve(Audience.For(AgeBand.Adult), true, false);
             Assert.IsTrue(ads.CanShow(Placements.DoubleEssence, out _));
-            Assert.IsFalse(mock.Personalized, "non-personalized when the player declined");
+            Assert.IsFalse(mock.Privacy.PersonalizedAds, "non-personalized when the player declined");
             Assert.IsTrue(an.Consent);
         }
 
-        [Test] public void ChildDirectedAndUmpForceThePrivateOption()
+        [Test] public void YouthAndUmpForceThePrivateOption()
         {
-            var child = new ConsentGate(new StubConsentPlatform { ChildDirected = true });
-            child.Resolve(true, true);
-            Assert.IsFalse(child.Decision.PersonalizedAds);
-            Assert.IsFalse(child.Decision.Analytics);
-            Assert.IsTrue(child.Decision.ChildDirected);
-            var ump = new ConsentGate(new StubConsentPlatform { UmpAnswer = false });
-            ump.Resolve(true, true);
+            foreach (var band in new[] { AgeBand.Child, AgeBand.YoungTeen })
+            {
+                var stub = new StubConsentPlatform(); var young = new ConsentGate(stub);
+                young.Resolve(Audience.For(band), true, true);
+                Assert.IsFalse(young.Decision.PersonalizedAds); Assert.IsFalse(young.Decision.Analytics);
+                Assert.IsTrue(young.Decision.AdsAllowed); Assert.AreEqual(0, stub.Asked, "too young to be asked");
+            }
+            var teen = new ConsentGate(new StubConsentPlatform());
+            teen.Resolve(Audience.For(AgeBand.Teen), true, true);
+            Assert.IsFalse(teen.Decision.PersonalizedAds, "never personal under 18"); Assert.IsTrue(teen.Decision.Analytics);
+            var ump = new ConsentGate(new StubConsentPlatform { Ump = new UmpResult { CanRequestAds = true, MayPersonalize = false } });
+            ump.Resolve(Audience.For(AgeBand.Adult), true, true);
             Assert.IsFalse(ump.Decision.PersonalizedAds, "UMP refusal wins over the in-game choice");
             Assert.IsTrue(ump.Decision.Analytics);
+            var broken = new ConsentGate(new StubConsentPlatform { Ump = new UmpResult() });
+            broken.Resolve(Audience.For(AgeBand.Adult), true, true);
+            Assert.IsFalse(broken.Decision.AdsAllowed, "a consent error means no ads");
         }
     }
 
@@ -615,18 +660,18 @@ namespace OMX.Tests
         /// </summary>
         [Test] public void Stage1PacingSimulation()
         {
-            // assumed swallow rates for a cautious, average and aggressive player (prey flee, predators interrupt)
-            foreach (float eatsPerSecond in new[] { 0.35f, 0.5f, 0.8f })
+            // assumed swallow rates for a cautious, average and aggressive player (prey flee, predators interrupt); most of it is small fry in schools
+            foreach (float eatsPerSecond in new[] { 1.0f, 1.6f, 2.4f })
             {
-                var g = new Genome();
+                var g = new Genome(); var pace = new GrowthPace();
                 var rng = new Rng(5);
                 float t = 0;
-                while (g.Tier < 4 && t < 3600)
+                while (g.BiomassTotal < Stages.BossAt[1] && t < 3600)
                 {
-                    float preyR = g.Radius * rng.Range(0.22f, 0.8f);
-                    g.Feed(Genome.ValueOf(preyR), (Dna)rng.Range(0, 5));
+                    float preyR = g.Radius * (rng.Chance(0.7f) ? rng.Range(0.24f, 0.36f) : rng.Range(0.22f, 0.8f));
+                    float bite = Genome.ValueOf(preyR) * Stages.BiteWorth[1]; g.Feed(bite * pace.Share(1, g.BiomassTotal, bite), (Dna)rng.Range(0, 5));
                     while (g.PendingEvolutions > 0) { var o = Evolution.Offer(g, rng); if (o.Count == 0) g.SkipEvolution(); else g.Apply(o[0].Id); }
-                    t += 1f / eatsPerSecond;
+                    t += 1f / eatsPerSecond; pace.Tick(1f / eatsPerSecond);
                 }
                 Debug.Log($"[sim] {eatsPerSecond}/s: boss at {t:0}s, {g.Evolutions} evolutions, radius {g.Radius:0.00}");
                 Assert.Less(t, 900, "boss should arrive within 15 minutes");

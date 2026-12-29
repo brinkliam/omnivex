@@ -6,263 +6,131 @@ using static OMX.Game.UIKit;
 
 namespace OMX.Game
 {
-    /// <summary>The long-term screens: stage select, Ascension, Daily Seed, goals, achievements, Primordial Traits, brood.</summary>
+    /// <summary>The long-term screens: lab, daily run, goals, feats, traits, shop.</summary>
     public sealed partial class UIRoot
     {
-        static readonly Color Gold = Palette.Hex(0xFFE04A);
-        static readonly Color EonColor = Palette.Hex(0xB89AFF);
-        int _pickStage = 1;
+        static readonly Color EonColor = Palette.Hex(0xC9A8FF);
 
-        /// <summary>The run options row under HATCH: which world to start in, and at what Ascension.</summary>
-        VisualElement RunOptions(SaveData s)
+        // ------------------------------------------------------------------ the lab
+
+        static string LabIcon(string id) => id switch
         {
-            var row = Box(true); row.style.flexWrap = Wrap.Wrap; row.style.justifyContent = Justify.Center; row.style.alignItems = Align.Center;
-            _pickStage = Mathf.Clamp(_pickStage, 1, Mathf.Max(1, s.bestStage));
-            if (s.bestStage > 1)
+            "cytoplasm" => "ui_heart", "hunger" => "ui_bite", "nucleus" => "ui_shield", "helix" => "ui_dice", "memory" => "ui_star", "primer" => "ui_egg_crack", "flagella" => "ui_dash", "carapace" => "m_plates", "maw" => "m_maw", "brood" => "ui_egg_bottom",
+            "relic" => "ui_essence", "metabolism" => "ui_flame", "apex" => "m_bulk", "brood_cap" => "ui_clock", "singularity" => "m_gravity", _ => "m_eyes",
+        };
+
+        void ShowLab()
+        {
+            Open("lab", ShowLab); var s = Services.Save; var list = Sheet("ui_flask", "LAB", ShowLair, 940, out var foot, Essence()); int cols = Mathf.Min(940, PanelW - 16) > 720 ? 2 : 1, ring = 0; VisualElement grid = null;
+            list.Add(Text("Upgrades you keep forever. Every run starts stronger.", 15.5f, Skin.Soft)); list.Add(Spacer(6));
+            foreach (var u in Lab.All)
             {
-                row.Add(Btn("<", () => { _pickStage = _pickStage <= 1 ? s.bestStage : _pickStage - 1; ShowLair(); }, false, 16, 44));
-                var label = Chip("START: " + (_pickStage == 1 ? "THE POOL" : Stages.Name(_pickStage).ToUpperInvariant()), Palette.Accent, 15);
-                label.style.minWidth = 210;
-                row.Add(label);
-                row.Add(Btn(">", () => { _pickStage = _pickStage >= s.bestStage ? 1 : _pickStage + 1; ShowLair(); }, false, 16, 44));
+                int lvl = s.LabLevel(u.Id); bool open = Lab.RingOpen(s, u.Ring);
+                if (u.Ring != ring)
+                {
+                    ring = u.Ring; if (ring > 1) { var h = Row(); h.style.marginTop = 6; h.style.marginBottom = 6; h.Add(Icon(open ? "w_" + WorldIcon[ring] : "ui_lock", 34)); var t = new Big(open ? "FROM " + Stages.Name(ring).ToUpperInvariant() : "EAT " + Stages.Name(ring).ToUpperInvariant() + " TO OPEN THESE", 19, open ? Skin.Yellow : Skin.Dim, TextAnchor.MiddleLeft, 0.13f); t.style.marginLeft = 6; h.Add(t); list.Add(h); }
+                    grid = Row(Justify.SpaceBetween, true); grid.style.alignItems = Align.Stretch; list.Add(grid);
+                }
+                var row = Line(open ? LabIcon(u.Id) : "ui_lock", u.Name.ToUpperInvariant(), u.Blurb, open ? Color.white : Skin.Dim, out var words, 52); row.style.width = Length.Percent(cols == 2 ? 49.3f : 100); grid.Add(row); if (!open) { row.style.opacity = 0.55f; continue; }
+                var pips = Row(); pips.style.marginTop = 4; for (int i = 0; i < u.MaxLevel; i++) { var d = Box(); d.style.width = 20; d.style.height = 9; d.style.marginRight = 3; Radius(d, 4); d.style.backgroundColor = i < lvl ? Skin.Yellow : Skin.A(Skin.Ink, 0.55f); pips.Add(d); } words.Add(pips);
+                if (lvl >= u.MaxLevel) { row.Add(Chip("MAX", Skin.Yellow, 15)); continue; }
+                int cost = u.Cost(lvl); bool can = s.essence >= cost; var def = u;
+                var b = Btn(Money(cost), () =>
+                {
+                    if (!Lab.TryBuy(s, def.Id)) { Audio.Play("error"); return; }
+                    int ranks = 0; foreach (var k in s.lab) ranks += k.level; Achievements.SetStat(s, "lab_ranks", ranks); Services.Persist(); Audio.Play("buy"); Haptics.Bump(); Services.Analytics.Track("lab_buy", ("id", def.Id), ("level", (lvl + 1).ToString())); ShowLab();
+                }, can ? Skin.Green : Skin.Grey, 20, "ui_essence", 104, null); SetBtnEnabled(b, can); row.Add(b);
             }
-            if (s.ascensionUnlocked > 0)
-            {
-                row.Add(Spacer(10));
-                row.Add(Btn("-", () => { Rebirth.SetLevel(s, s.ascension - 1); Services.Persist(); ShowLair(); }, false, 16, 44));
-                var a = Chip(s.ascension == 0 ? "ASCENSION OFF" : "ASCENSION " + s.ascension, EonColor, 15);
-                a.style.minWidth = 160;
-                row.Add(a);
-                row.Add(Btn("+", () => { Rebirth.SetLevel(s, s.ascension + 1); Services.Persist(); ShowLair(); }, false, 16, 44));
-            }
-            return row;
+            foot.Add(Btn("BACK", ShowLair, Skin.Blue, 22, null, 180, "back"));
         }
 
-        void Hatch() => Run.StartRun(_pickStage, false);
-
-        /// <summary>Brood Chamber: Essence gathered while you were away.</summary>
-        VisualElement BroodPanel(SaveData s)
-        {
-            Brood.Touch(s, DateTime.UtcNow);
-            int pending = Brood.Pending(s, DateTime.UtcNow);
-            if (pending <= 0) return null;
-            var p = Panel(12); p.style.alignItems = Align.Center; p.style.marginBottom = 8;
-            p.Add(Text($"YOUR BROOD GATHERED {pending} ESSENCE", 17, Gold, true, TextAnchor.MiddleCenter));
-            var r = Box(true);
-            r.Add(Btn("COLLECT", () => { Brood.Collect(s, DateTime.UtcNow); Services.Persist(); Audio.Play("reward"); ShowLair(); }, false, 15));
-            var dbl = Btn("COLLECT x2 (AD)", () => Services.Ads.ShowRewarded(Placements.DailyBoost, g => { Brood.Collect(s, DateTime.UtcNow, 2f); Services.Persist(); Audio.Play("reward"); ShowLair(); }), false, 15);
-            SetBtnEnabled(dbl, Services.Ads.CanShow(Placements.DailyBoost, out _));
-            r.Add(dbl);
-            p.Add(r);
-            return p;
-        }
-
-        /// <summary>The second row of lair buttons (daily, goals, feats, traits), with badges for anything waiting.</summary>
-        VisualElement MetaRow(SaveData s)
-        {
-            var now = DateTime.UtcNow;
-            DailyGoals.EnsureToday(s, now);
-            var row = Box(true); row.style.flexWrap = Wrap.Wrap; row.style.justifyContent = Justify.Center;
-            bool dailyDone = DailyChallenge.Completed(s, now);
-            var daily = Btn(dailyDone ? "DAILY SEED: DONE" : "DAILY SEED", ShowDaily, false, 17);
-            row.Add(daily);
-            int goalsReady = 0; foreach (var g in s.goals) if (!g.claimed && g.progress >= g.target) goalsReady++;
-            row.Add(Btn(goalsReady > 0 ? $"GOALS ({goalsReady})" : "GOALS", ShowGoals, false, 17));
-            int feats = Achievements.CountReady(s);
-            row.Add(Btn(feats > 0 ? $"FEATS ({feats})" : "FEATS", ShowAchievements, false, 17));
-            if (s.stage5Clears > 0 || s.eons > 0) row.Add(Btn("TRAITS", ShowTraits, false, 17));
-            return row;
-        }
-
-        // ------------------------------------------------------------------ daily seed
+        // ------------------------------------------------------------------ the daily run
 
         void ShowDaily()
         {
-            var bg = Modal(0.7f);
-            var s = Services.Save;
-            var now = DateTime.UtcNow;
-            var mu = DailyChallenge.MutatorFor(now);
-            var p = Panel(24); p.style.alignItems = Align.Center; p.style.width = Length.Percent(92); p.style.maxWidth = 620;
-            p.Add(Text("DAILY SEED", 32, Palette.Accent, true, TextAnchor.MiddleCenter));
-            p.Add(Text(now.ToString("dddd d MMMM"), 15, Palette.UiDim, false, TextAnchor.MiddleCenter));
-            p.Add(Spacer(10));
-            p.Add(Text(mu.Name.ToUpperInvariant(), 26, Gold, true, TextAnchor.MiddleCenter));
-            p.Add(Text(mu.Blurb + ".", 17, Palette.Ui, false, TextAnchor.MiddleCenter));
-            p.Add(Spacer(8));
-            p.Add(Text("Everyone gets the same pool today. Consume it (beat the Matriarch) to complete the seed. Ascension is off for daily runs.", 15, Palette.UiDim, false, TextAnchor.MiddleCenter));
-            p.Add(Spacer(10));
-            bool done = DailyChallenge.Completed(s, now);
-            int streak = s.dailyChallengeDay == DailyChallenge.DayKey(now.AddDays(-1)) ? s.dailyChallengeStreak : done ? s.dailyChallengeStreak - 1 : 0;
-            p.Add(Text(done ? $"Completed today  ·  streak {s.dailyChallengeStreak}" : $"Reward: {DailyChallenge.Reward(Mathf.Max(0, streak))} Essence  ·  streak {Mathf.Max(0, streak)}", 17, done ? Palette.Accent : Gold, true, TextAnchor.MiddleCenter));
-            p.Add(Spacer(12));
-            var go = Btn(done ? "PLAY AGAIN (NO REWARD)" : "PLAY TODAY'S SEED", () => Run.StartRun(1, true), !done, 20, 320);
-            p.Add(go);
-            p.Add(Btn("BACK", ShowLair, false, 17, 320));
-            bg.Add(p);
+            Open("daily", ShowDaily); var s = Services.Save; var now = DateTime.UtcNow; var mu = DailyChallenge.MutatorFor(now); bool done = DailyChallenge.Completed(s, now); int streak = s.dailyChallengeDay == DailyChallenge.DayKey(now.AddDays(-1)) ? s.dailyChallengeStreak : done ? s.dailyChallengeStreak - 1 : 0;
+            var list = Sheet("ui_calendar", "DAILY RUN", ShowLair, 620, out var foot); list.contentContainer.style.alignItems = Align.Center;
+            list.Add(Text(now.ToString("dddd d MMMM"), 15, Skin.Soft, TextAnchor.MiddleCenter)); var pic = Box(); pic.pickingMode = PickingMode.Ignore; pic.style.width = 200; pic.style.height = 118; pic.style.alignItems = Align.Center; pic.style.justifyContent = Justify.Center; Rays(pic, 260, Skin.A(Skin.Yellow, 0.5f)); pic.Add(Icon(TwistIcon(mu.Id), 112)); list.Add(pic);
+            list.Add(new Big(mu.Name.ToUpperInvariant(), 36, Skin.Yellow)); list.Add(Text(mu.Blurb + ".", 17, Color.white, TextAnchor.MiddleCenter)); list.Add(Spacer(6));
+            list.Add(Text("Everyone gets the same pond today. Beat " + Stages.Bosses[1] + " to finish it.", 14.5f, Skin.Soft, TextAnchor.MiddleCenter)); list.Add(Spacer(6));
+            var pay = Row(Justify.Center); pay.Add(Pill("ui_essence", done ? "DONE FOR TODAY" : "+" + DailyChallenge.Reward(Mathf.Max(0, streak)), 21)); var st = Pill("ui_flame", (done ? s.dailyChallengeStreak : Mathf.Max(0, streak)) + " IN A ROW", 21); st.style.marginLeft = 16; pay.Add(st); list.Add(pay);
+            foot.Add(Btn(done ? "PLAY AGAIN" : "PLAY", () => Run.StartRun(1, true), Skin.Green, 30, "ui_play", 230)); if (done) foot.Add(Text("No second reward today", 13, Skin.Soft));
         }
 
-        // ------------------------------------------------------------------ daily goals
+        static string TwistIcon(string id) => id switch { "glass" => "ui_bolt", "feast" => "ui_bite", "swift" => "ui_dash", "giants" => "ui_skull", "armored" => "ui_shield", "regen" => "ui_heart", "blitz" => "ui_siren", _ => "ui_dice" };
+
+        // ------------------------------------------------------------------ goals of the day
+
+        static string StatIcon(string stat) => stat switch
+        {
+            "eat" => "ui_bite", "cars" => "k_car", "buildings" => "b_house", "evolve" => "ui_bolt", "boss" => "ui_crown", "stage_clear" => "w_planet", "runs" => "ui_play", "military" => "k_tank", "daily_seed" => "ui_calendar", "daily_streak" => "ui_flame", "biomass_run" => "ui_leaf", "hunt" => "ui_target", "chain_run" => "ui_flame", "ascension" => "ui_eon", "codex" => "ui_book",
+            "mutations_seen" => "ui_flask", "lab_ranks" => "ui_flask", "traits" => "ui_eon", "nodash_clear" => "ui_shield", "stealth_clear" => "ui_leaf", "flawless_boss" => "ui_heart", "fast_boss1" => "ui_clock", _ => stat.StartsWith("clear_s") ? "w_" + WorldIcon[Mathf.Clamp(stat[stat.Length - 1] - '0', 1, 5)] : "ui_star",
+        };
 
         void ShowGoals()
         {
-            var bg = Modal(0.7f);
-            var s = Services.Save;
-            DailyGoals.EnsureToday(s, DateTime.UtcNow);
-            var p = Panel(22); p.style.width = Length.Percent(92); p.style.maxWidth = 700;
-            var head = Box(true); head.style.justifyContent = Justify.SpaceBetween; head.style.alignItems = Align.Center;
-            head.Add(Text("TODAY'S GOALS", 28, Palette.Accent, true));
-            head.Add(Chip($"ESSENCE {s.essence}", Gold, 16));
-            p.Add(head);
-            p.Add(Text("Three new goals every day (UTC). Progress counts across all your runs.", 15, Palette.UiDim));
-            p.Add(Spacer(8));
-            float mul = s.traits.Contains("hoarder") ? 1.5f : 1f;
+            Open("goals", ShowGoals); var s = Services.Save; DailyGoals.EnsureToday(s, DateTime.UtcNow); var list = Sheet("ui_target", "TODAY'S GOALS", ShowLair, 720, out var foot, Essence()); float mul = s.traits.Contains("hoarder") ? 1.5f : 1f;
+            list.Add(Text("Three new ones every day. Everything you do in any run counts.", 15, Skin.Soft)); list.Add(Spacer(6));
             for (int i = 0; i < s.goals.Count; i++)
             {
-                int idx = i;
-                var g = s.goals[i];
-                var row = Box(true); row.style.alignItems = Align.Center; row.style.marginBottom = 8;
-                row.style.backgroundColor = new Color(1, 1, 1, 0.04f); Radius(row, 12); Pad(row, 10);
-                var info = Box(); info.style.flexGrow = 1; info.style.flexShrink = 1;
-                info.Add(Text(g.text, 19, g.claimed ? Palette.UiDim : Palette.Ui, true));
-                info.Add(Text($"{Mathf.Min(g.progress, g.target):N0} / {g.target:N0}   ·   {Mathf.RoundToInt(g.reward * mul)} Essence", 15, Palette.UiDim));
-                var bar = Box(); bar.style.height = 6; bar.style.marginTop = 4; bar.style.backgroundColor = new Color(1, 1, 1, 0.08f); Radius(bar, 3);
-                var fill = Box(); fill.style.height = 6; fill.style.width = Length.Percent(100f * Mathf.Clamp01(g.progress / (float)g.target)); fill.style.backgroundColor = Palette.Accent; Radius(fill, 3);
-                bar.Add(fill); info.Add(bar);
-                row.Add(info);
-                if (g.claimed) row.Add(Chip("DONE", Palette.Accent));
-                else if (g.progress >= g.target)
-                    row.Add(Btn("CLAIM", () => { DailyGoals.Claim(s, idx, mul); Services.Persist(); Audio.Play("reward"); ShowGoals(); }, true, 16));
-                else
-                {
-                    bool free = s.goalRerolls == 0;
-                    var rr = Btn(free ? "SWAP" : "SWAP (AD)", () =>
-                    {
-                        if (free) { DailyGoals.Reroll(s, idx, s.goalRerolls + 1); Services.Persist(); ShowGoals(); }
-                        else Services.Ads.ShowRewarded(Placements.MutationReroll, gr => { DailyGoals.Reroll(s, idx, s.goalRerolls + 1); Services.Persist(); ShowGoals(); });
-                    }, false, 14);
-                    if (!free) SetBtnEnabled(rr, Services.Ads.CanShow(Placements.MutationReroll, out _));
-                    row.Add(rr);
-                }
-                p.Add(row);
+                int idx = i; var g = s.goals[i]; bool ready = !g.claimed && g.progress >= g.target; var row = Line(StatIcon(g.stat), g.text.ToUpperInvariant(), null, g.claimed ? Skin.Dim : Color.white, out var words, 60); list.Add(row);
+                var bar = Bar(ready || g.claimed ? Skin.Green : Skin.Teal, 20, g.progress / (float)g.target); bar.style.marginTop = 4; bar.style.marginRight = 8; bar.Add(At(Caption($"{Mathf.Min(g.progress, g.target):N0} / {g.target:N0}"), 0, 0, 0, 0)); words.Add(bar); int pay = Mathf.RoundToInt(g.reward * mul);
+                if (g.claimed) { row.Add(Icon("ui_check", 48)); continue; }
+                if (ready) { var b = Tall(Btn("+" + pay, () => { DailyGoals.Claim(s, idx, mul); Services.Persist(); Audio.Play("coins"); Haptics.Bump(); ShowGoals(); }, Skin.Orange, 23, "ui_essence", 120, null)); row.Add(b); Loop(t => { float k = 1 + 0.04f * Mathf.Sin(t * 6); b.style.scale = new Scale(new Vector3(k, k, 1)); }); continue; }
+                row.Add(Pill("ui_essence", pay.ToString(), 17)); void Swap() { DailyGoals.Reroll(s, idx, s.goalRerolls + 1); Services.Persist(); Audio.Play("shake", 0.8f); ShowGoals(); }
+                var sw = s.goalRerolls == 0 ? Btn("SWAP", Swap, Skin.Blue, 16, "ui_dice") : AdBtn("SWAP", null, Placements.MutationReroll, () => Services.Ads.ShowRewarded(Placements.MutationReroll, _ => Swap()), 16); sw.style.marginLeft = 10; row.Add(sw);
             }
-            p.Add(Btn("BACK", ShowLair, false, 17));
-            bg.Add(p);
+            foot.Add(Btn("BACK", ShowLair, Skin.Blue, 22, null, 180, "back"));
         }
 
-        // ------------------------------------------------------------------ achievements
+        static Label Caption(string s) { var l = Shade(Text(s, 12.5f, Color.white, TextAnchor.MiddleCenter), 1); l.style.whiteSpace = WhiteSpace.NoWrap; return l; }
+
+        // ------------------------------------------------------------------ feats
 
         void ShowAchievements()
         {
-            var bg = Modal(0.7f);
-            var s = Services.Save;
-            var p = Panel(22); p.style.width = Length.Percent(92); p.style.maxWidth = 760; p.style.maxHeight = Length.Percent(92);
-            int got = s.achievements.Count;
-            var head = Box(true); head.style.justifyContent = Justify.SpaceBetween; head.style.alignItems = Align.Center;
-            head.Add(Text("FEATS", 30, Palette.Accent, true));
-            head.Add(Chip($"{got} / {Achievements.All.Count}", Gold, 16));
-            p.Add(head);
-            var list = new ScrollView(); list.style.flexGrow = 1; list.style.marginTop = 8;
-            // ready first, then in progress, then done
-            foreach (int pass in new[] { 0, 1, 2 })
+            Open("feats", ShowAchievements); var s = Services.Save; var list = Sheet("ui_trophy", "FEATS", ShowLair, 800, out var foot, Pill("ui_star", $"{s.achievements.Count} / {Achievements.All.Count}"), Essence());
+            foreach (int pass in new[] { 0, 1, 2 })   // ready first, then on the way, then done
                 foreach (var a in Achievements.All)
                 {
-                    bool done = s.achievements.Contains(a.Id), ready = Achievements.Ready(s, a);
-                    if ((pass == 0 && !ready) || (pass == 1 && (ready || done)) || (pass == 2 && !done)) continue;
-                    long have = Math.Min(Achievements.Stat(s, a.Stat), a.Target);
-                    var row = Box(true); row.style.alignItems = Align.Center; row.style.marginBottom = 6;
-                    row.style.backgroundColor = new Color(1, 1, 1, done ? 0.02f : 0.05f); Radius(row, 10); Pad(row, 8);
-                    var info = Box(); info.style.flexGrow = 1; info.style.flexShrink = 1;
-                    info.Add(Text(a.Name, 18, done ? Palette.UiDim : Palette.Ui, true));
-                    string reward = $"{a.Reward} Essence" + (string.IsNullOrEmpty(a.Skin) ? "" : " + form: " + Skins.Get(a.Skin).Name);
-                    info.Add(Text(done ? a.Text : $"{a.Text}   ·   {have:N0}/{a.Target:N0}   ·   {reward}", 14, Palette.UiDim));
-                    row.Add(info);
-                    if (ready) row.Add(Btn("CLAIM", () => { Achievements.Claim(s, a); Services.Persist(); Audio.Play("reward"); ShowAchievements(); }, true, 15));
-                    else if (done) row.Add(Chip("DONE", Palette.Accent));
-                    list.Add(row);
+                    bool done = s.achievements.Contains(a.Id), ready = Achievements.Ready(s, a); if ((pass == 0 && !ready) || (pass == 1 && (ready || done)) || (pass == 2 && !done)) continue; long have = Math.Min(Achievements.Stat(s, a.Stat), a.Target);
+                    var row = Line(StatIcon(a.Stat), a.Name.ToUpperInvariant(), a.Text + (string.IsNullOrEmpty(a.Skin) ? "" : "  ·  skin: " + Skins.Get(a.Skin).Name), done ? Skin.Dim : Color.white, out var words, 50); list.Add(row); if (done) { row.style.opacity = 0.7f; row.Add(Icon("ui_check", 42)); continue; }
+                    if (ready) { row.Add(Btn("+" + a.Reward.ToString("N0"), () => { Achievements.Claim(s, a); Services.Persist(); Audio.Play("coins"); Haptics.Bump(); ShowAchievements(); }, Skin.Orange, 21, "ui_essence", 118, null)); continue; }
+                    var bar = Bar(Skin.Teal, 17, have / (float)a.Target); bar.style.marginTop = 4; bar.style.marginRight = 10; bar.Add(At(Caption($"{have:N0} / {a.Target:N0}"), 0, -1, 0, 0)); words.Add(bar); row.Add(Pill("ui_essence", a.Reward.ToString("N0"), 16));
                 }
-            p.Add(list);
-            p.Add(Btn("BACK", ShowLair, false, 17));
-            bg.Add(p);
+            foot.Add(Btn("BACK", ShowLair, Skin.Blue, 22, null, 180, "back"));
         }
 
         // ------------------------------------------------------------------ primordial traits
 
         void ShowTraits()
         {
-            var bg = Modal(0.7f);
-            var s = Services.Save;
-            var p = Panel(22); p.style.width = Length.Percent(92); p.style.maxWidth = 760; p.style.maxHeight = Length.Percent(92);
-            var head = Box(true); head.style.justifyContent = Justify.SpaceBetween; head.style.alignItems = Align.Center;
-            head.Add(Text("PRIMORDIAL TRAITS", 28, EonColor, true));
-            head.Add(Chip($"EONS {s.eons}", EonColor, 16));
-            p.Add(head);
-            p.Add(Text($"Earn Eons by consuming The Hungering Dark. Higher Ascension pays more. Best Ascension: {s.bestAscension}.", 15, Palette.UiDim));
-            var list = new ScrollView(); list.style.flexGrow = 1; list.style.marginTop = 8;
+            Open("traits", ShowTraits); var s = Services.Save; var list = Sheet("ui_eon", "TRAITS", ShowLair, 800, out var foot, Pill("ui_eon", Money(s.eons)));
+            list.Add(Text($"Eat all of space to earn Eons. Higher Ascension pays more. Your best Ascension: {s.bestAscension}.", 15, Skin.Soft)); list.Add(Text("Ascension adds a twist per level: " + Ascension.Modifier(Mathf.Max(1, s.ascension)) + ".", 14, Skin.Soft)); list.Add(Spacer(6));
             foreach (var t in Traits.All)
             {
-                bool owned = s.traits.Contains(t.Id);
-                var row = Box(true); row.style.alignItems = Align.Center; row.style.marginBottom = 6;
-                row.style.backgroundColor = new Color(1, 1, 1, owned ? 0.07f : 0.03f); Radius(row, 10); Pad(row, 8);
-                var info = Box(); info.style.flexGrow = 1; info.style.flexShrink = 1;
-                info.Add(Text(t.Name, 18, owned ? EonColor : Palette.Ui, true));
-                info.Add(Text(t.Blurb, 14, Palette.UiDim));
-                row.Add(info);
-                if (owned) row.Add(Chip("OWNED", EonColor));
-                else
-                {
-                    var b = Btn($"{t.Cost} EONS", () =>
-                    {
-                        if (Traits.TryBuy(s, t.Id)) { Achievements.SetStat(s, "traits", s.traits.Count); Services.Persist(); Audio.Play("reward"); Services.Analytics.Track("trait_buy", ("id", t.Id)); ShowTraits(); }
-                        else Audio.Play("error");
-                    }, false, 15, 120);
-                    SetBtnEnabled(b, s.eons >= t.Cost);
-                    row.Add(b);
-                }
-                list.Add(row);
+                bool owned = s.traits.Contains(t.Id); var row = Line("ui_star", t.Name.ToUpperInvariant(), t.Blurb, owned ? EonColor : Color.white, out _, 44); list.Add(row); if (owned) { row.Add(Icon("ui_check", 42)); continue; }
+                var b = Btn(t.Cost.ToString(), () => { if (!Traits.TryBuy(s, t.Id)) { Audio.Play("error"); return; } Achievements.SetStat(s, "traits", s.traits.Count); Services.Persist(); Audio.Play("buy"); Haptics.Bump(); Services.Analytics.Track("trait_buy", ("id", t.Id)); ShowTraits(); }, s.eons >= t.Cost ? Skin.Green : Skin.Grey, 20, "ui_eon", 104, null); SetBtnEnabled(b, s.eons >= t.Cost); row.Add(b);
             }
-            p.Add(list);
-            p.Add(Text("Ascension levels add one twist each: " + Ascension.Modifier(Mathf.Max(1, s.ascension)) + (s.ascension > 1 ? " (and everything below)." : "."), 14, Palette.UiDim));
-            p.Add(Btn("BACK", ShowLair, false, 17));
-            bg.Add(p);
+            foot.Add(Btn("BACK", ShowLair, Skin.Blue, 22, null, 180, "back"));
         }
 
         // ------------------------------------------------------------------ shop
 
         void ShowShop()
         {
-            var bg = Modal(0.7f);
-            var s = Services.Save;
-            var p = Panel(22); p.style.width = Length.Percent(92); p.style.maxWidth = 720; p.style.maxHeight = Length.Percent(92);
-            var head = Box(true); head.style.justifyContent = Justify.SpaceBetween; head.style.alignItems = Align.Center;
-            head.Add(Text("SHOP", 30, Palette.Accent, true));
-            head.Add(Chip($"ESSENCE {s.essence}", Gold, 16));
-            p.Add(head);
-            p.Add(Text(Services.Purchases.IsTestStore ? "Test store: nothing is charged." : "Purchases support development. Nothing here is needed to finish the game.", 14, Palette.UiDim));
-            var list = new ScrollView(); list.style.flexGrow = 1; list.style.marginTop = 8;
-            void Item(string id, string name, string blurb, bool owned)
+            Open("shop", ShowShop); var s = Services.Save; var list = Sheet("ui_bag", "SHOP", ShowLair, 820, out var foot, Essence());
+            list.Add(Text(Services.Purchases.IsTestStore ? "Test store: nothing is charged." : "Nothing here is needed to finish the game. Thank you for supporting it!", 14.5f, Skin.Soft)); list.Add(Spacer(6));
+            void Item(string id, string icon, string name, string blurb, bool owned)
             {
-                var row = Box(true); row.style.alignItems = Align.Center; row.style.marginBottom = 8;
-                row.style.backgroundColor = new Color(1, 1, 1, 0.04f); Radius(row, 12); Pad(row, 10);
-                var info = Box(); info.style.flexGrow = 1; info.style.flexShrink = 1;
-                info.Add(Text(name, 19, Palette.Ui, true));
-                info.Add(Text(blurb, 14, Palette.UiDim));
-                row.Add(info);
-                if (owned) row.Add(Chip("OWNED", Palette.Accent));
-                else row.Add(Btn(Services.Purchases.PriceLabel(id), () => Services.Buy(id, ok => { if (ok) Audio.Play("reward"); ShowShop(); }), false, 15, 110));
-                list.Add(row);
+                var row = Line(icon, name, blurb, Color.white, out _, 64); list.Add(row); if (owned) { row.Add(Icon("ui_check", 48)); return; }
+                row.Add(Btn(Services.Purchases.PriceLabel(id), () => Services.Buy(id, ok => { if (ok) { Audio.Play("buy"); Haptics.Bump(); } ShowShop(); }), Skin.Green, 21, null, 118));
             }
-            if (!s.starterGranted) Item(Products.StarterPack, "Starter Pack", "1,500 Essence and the Golden Hatchling form. One per player.", false);
-            Item(Products.RemoveAds, "No Ads", "Removes between-run ads forever. Optional reward videos stay available.", Services.Entitlements.Has(Products.RemoveAds));
-            Item(Products.SupporterPack, "Supporter Pack", "The Regal Leviathan form and a brood that gathers twice as fast.", s.supporter);
-            Item(Products.EssenceSmall, "Essence Vial", "500 Essence for the Genome Lab.", false);
-            Item(Products.EssenceMedium, "Essence Flask", "3,000 Essence.", false);
-            Item(Products.EssenceLarge, "Essence Reservoir", "7,500 Essence. Best value.", false);
-            p.Add(list);
-            var r = Box(true); r.style.justifyContent = Justify.Center;
-            r.Add(Btn("RESTORE PURCHASES", () => Services.RestorePurchases(() => ShowShop()), false, 15));
-            r.Add(Btn("BACK", ShowLair, false, 16));
-            p.Add(r);
-            bg.Add(p);
+            if (!s.starterGranted) Item(Products.StarterPack, "ui_gift", "STARTER PACK", "1,500 Essence and the Golden Hatchling skin. One per player.", false);
+            Item(Products.RemoveAds, "ui_video", "NO ADS", "No more ad breaks between runs, ever. Reward videos stay your choice.", Services.Entitlements.Has(Products.RemoveAds));
+            Item(Products.SupporterPack, "ui_crown", "SUPPORTER PACK", "The Regal Leviathan skin, and your brood gathers twice as fast.", s.supporter);
+            Item(Products.EssenceSmall, "ui_essence", "500 ESSENCE", "A little something for the lab.", false); Item(Products.EssenceMedium, "ui_essence", "3,000 ESSENCE", "A big bowl.", false); Item(Products.EssenceLarge, "ui_essence", "7,500 ESSENCE", "The whole pot. Best value.", false);
+            foot.Add(Btn("RESTORE PURCHASES", () => Services.RestorePurchases(ShowShop), Skin.Grey, 17)); foot.Add(Btn("BACK", ShowLair, Skin.Blue, 22, null, 180, "back"));
         }
     }
 }

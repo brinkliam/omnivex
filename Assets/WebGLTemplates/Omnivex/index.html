@@ -3,26 +3,44 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <meta name="theme-color" content="#06141a">
+  <meta name="theme-color" content="#1b6fc4">
   <title>{{{ PRODUCT_NAME }}}</title>
   <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
+  <link rel="apple-touch-icon" href="touch.png">
+  <meta name="description" content="Start as nothing. Eat everything. Grow from a speck in a pond until you swallow galaxies.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Omnivex">
+  <meta property="og:description" content="Start as nothing. Eat everything. Grow from a speck in a pond until you swallow galaxies.">
+  <meta property="og:image" content="https://omnivex-one.vercel.app/share.png">
+  <meta property="og:url" content="https://omnivex-one.vercel.app/">
+  <meta name="twitter:card" content="summary_large_image">
   <style>
-    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #06141a; touch-action: none; overscroll-behavior: none; }
+    @font-face { font-family: "Bangers"; src: url("bangers.ttf"); font-display: block; }
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #1b6fc4; touch-action: none; overscroll-behavior: none;
+      /* a thumb rests on the screen for minutes: no magnifying glass, no selection, no grey flash */
+      -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+    input, textarea { -webkit-user-select: text; user-select: text; }
     #stage { position: fixed; inset: 0; }
     /* the canvas always fills the window; Unity matches its render size to this box (x devicePixelRatio) */
-    #unity-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; background: #06141a; outline: none; }
-    #loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
-      background: radial-gradient(ellipse at 50% 40%, #0e3a44 0%, #06141a 70%); color: #e6fffb; font-family: "Segoe UI", Roboto, Helvetica, sans-serif; transition: opacity .6s; }
-    #loading h1 { font-weight: normal; letter-spacing: .35em; font-size: clamp(22px, 5vw, 46px); margin: 0 0 .3em; text-shadow: 0 0 24px rgba(60,242,216,.6); text-align: center; }
-    #loading p { margin: 0 0 1.6em; opacity: .75; letter-spacing: .12em; font-size: clamp(12px, 2.4vw, 16px); text-align: center; padding: 0 16px; }
-    #bar { width: min(360px, 70vw); height: 6px; border-radius: 3px; background: rgba(255,255,255,.12); overflow: hidden; }
-    #fill { width: 0; height: 100%; background: linear-gradient(90deg, #1f8f86, #3cf2d8); box-shadow: 0 0 12px #3cf2d8; transition: width .2s; }
-    #fs { position: absolute; left: 50%; bottom: calc(26px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: 44px; height: 44px; border-radius: 12px; border: 1px solid rgba(60,242,216,.5);
-      background: rgba(14,16,28,.6) center/22px no-repeat; cursor: pointer; display: none; z-index: 5;
-      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233cf2d8' stroke-width='2.2' stroke-linecap='round'%3E%3Cpath d='M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5'/%3E%3C/svg%3E"); }
-    #fs:hover { background-color: rgba(20,60,60,.8); }
-    /* short landscape phones: a smaller button tucked lower, so the menu's last row stays clear */
-    @media (max-height: 480px) { #fs { bottom: calc(6px + env(safe-area-inset-bottom)); width: 34px; height: 34px; border-radius: 9px; } }
+    #unity-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; background: #1b6fc4; outline: none; }
+    #loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: hidden;
+      background: radial-gradient(ellipse at 50% 38%, #7ff0ff 0%, #2fb4ee 38%, #1b6fc4 72%, #154a9c 100%); color: #fff; font-family: Bangers, Impact, sans-serif; transition: opacity .5s; }
+    #loading .rays { position: absolute; left: 50%; top: 38%; width: 240vmax; height: 240vmax; margin: -120vmax; opacity: .16; background: repeating-conic-gradient(#fff 0 9deg, transparent 9deg 20deg);
+      -webkit-mask: radial-gradient(circle, #000 0, transparent 46%); mask: radial-gradient(circle, #000 0, transparent 46%); animation: turn 60s linear infinite; }
+    #loading img { position: relative; height: min(38vh, 300px); animation: bob 2.2s ease-in-out infinite; }
+    #loading h1 { position: relative; margin: -.12em 0 0; font-weight: normal; font-size: clamp(54px, 15vmin, 124px); line-height: 1; white-space: nowrap; letter-spacing: .01em; }
+    #loading h1 span { display: inline-block; padding: 0 .02em; -webkit-text-stroke: .15em #17163a; paint-order: stroke fill; filter: drop-shadow(0 .05em 0 #17163a); animation: wave 1.8s ease-in-out infinite; }
+    #loading p { position: relative; margin: .3em 0 1em; font-family: "Segoe UI", Roboto, Helvetica, sans-serif; font-weight: 800; letter-spacing: .08em; font-size: clamp(12px, 2.6vmin, 17px); text-align: center; padding: 0 16px; text-shadow: 0 2px 0 #17163a; }
+    #bar { position: relative; box-sizing: border-box; width: min(420px, 76vw); height: 30px; border-radius: 15px; background: #26286b; border: 4px solid #17163a; box-shadow: 0 4px 0 #17163a; overflow: hidden; }
+    #fill { width: 4%; min-width: 22px; height: 100%; border-radius: 11px; background: linear-gradient(#ffe36a, #ffb01f 55%, #ff8f1c); box-shadow: inset 0 4px 0 rgba(255,255,255,.55); transition: width .25s; }
+    @keyframes bob { 0%, 100% { transform: translateY(0) rotate(-3deg) scale(1, 1); } 50% { transform: translateY(-14px) rotate(3deg) scale(.98, 1.03); } }
+    @keyframes wave { 0%, 100% { transform: translateY(0) rotate(var(--r)); } 50% { transform: translateY(-.09em) rotate(var(--r)); } }
+    @keyframes turn { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) { #loading * { animation: none !important; } }
+    #fs { position: absolute; left: 50%; bottom: calc(6px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: 40px; height: 34px; border-radius: 11px; border: 3px solid #17163a;
+      background: #4a52c6 center/20px no-repeat; cursor: pointer; display: none; z-index: 5; opacity: .9;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5'/%3E%3C/svg%3E"); }
+    #fs:hover { background-color: #6a72e8; }
     #warning { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); max-width: 90vw; z-index: 6; font: 14px sans-serif; }
   </style>
 </head>
@@ -30,8 +48,10 @@
   <div id="stage">
     <canvas id="unity-canvas" tabindex="-1"></canvas>
     <div id="loading">
-      <h1>OMNIVEX</h1>
-      <p>Start as nothing.</p>
+      <div class="rays"></div>
+      <img src="hero.png" alt="">
+      <h1 aria-label="Omnivex"><span style="color:#ffe23a;--r:-7deg;animation-delay:0.00s">O</span><span style="color:#ffe23a;--r:5deg;animation-delay:0.12s">M</span><span style="color:#ffae2b;--r:-4deg;animation-delay:0.24s">N</span><span style="color:#ff6f5a;--r:3deg;animation-delay:0.36s">I</span><span style="color:#ff5ab8;--r:-5deg;animation-delay:0.48s">V</span><span style="color:#b06bff;--r:4deg;animation-delay:0.60s">E</span><span style="color:#6fc4ff;--r:7deg;animation-delay:0.72s">X</span></h1>
+      <p>START AS NOTHING. EAT EVERYTHING.</p>
       <div id="bar"><div id="fill"></div></div>
     </div>
     <button id="fs" title="Fullscreen" aria-label="Fullscreen"></button>
@@ -102,7 +122,7 @@
     const script = document.createElement("script");
     script.src = "Build/{{{ LOADER_FILENAME }}}";
     script.onload = () => {
-      createUnityInstance(canvas, config, (p) => { document.getElementById("fill").style.width = (100 * p) + "%"; })
+      createUnityInstance(canvas, config, (p) => { document.getElementById("fill").style.width = (4 + 96 * p) + "%"; })
         .then((instance) => {
           window.unityInstance = instance;
           const l = document.getElementById("loading");

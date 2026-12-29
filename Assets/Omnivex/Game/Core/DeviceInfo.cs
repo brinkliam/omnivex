@@ -10,7 +10,14 @@ namespace OMX.Game
     {
 #if UNITY_WEBGL && !UNITY_EDITOR
         [System.Runtime.InteropServices.DllImport("__Internal")] static extern int OMX_CanvasCssWidth();
+        [System.Runtime.InteropServices.DllImport("__Internal")] static extern void OMX_FullscreenButton(int on);
 #endif
+        /// <summary>The drawing surface in pixels. The Editor's picture tool overrides it to photograph any phone shape.</summary>
+        public static Vector2Int? Override; public static float OverrideCss = 0.5f;
+        public static int W => Override?.x ?? Screen.width;
+        public static int H => Override?.y ?? Screen.height;
+        public static Rect SafeArea => Override.HasValue ? new Rect(0, 0, Override.Value.x, Override.Value.y) : Screen.safeArea;
+
         static int _frame = -1;
         static float _cssPerPx = 1;
 
@@ -21,6 +28,7 @@ namespace OMX.Game
             {
                 if (_frame == Time.frameCount) return _cssPerPx;
                 _frame = Time.frameCount;
+                if (Override.HasValue) return _cssPerPx = OverrideCss;
                 float v = 1;
 #if UNITY_WEBGL && !UNITY_EDITOR
                 try { int w = OMX_CanvasCssWidth(); if (w > 0 && Screen.width > 0) v = w / (float)Screen.width; } catch { }
@@ -32,8 +40,18 @@ namespace OMX.Game
             }
         }
 
+        static int _fullscreen = -1;
+        /// <summary>The website's own full-screen button shows on the home screen only: anywhere else it sat on top of something (DONE, the privacy policy).</summary>
+        public static void FullscreenButton(bool on)
+        {
+            int v = on ? 1 : 0; if (v == _fullscreen) return; _fullscreen = v;
+#if UNITY_WEBGL && !UNITY_EDITOR
+            try { OMX_FullscreenButton(v); } catch { }
+#endif
+        }
+
         public static bool IsTouch => Bootstrap.IsMobileLike;
-        public static float CssShortSide => Mathf.Min(Screen.width, Screen.height) * CssPerScreenPx;
+        public static float CssShortSide => Mathf.Min(W, H) * CssPerScreenPx;
         public static bool IsTablet => IsTouch && CssShortSide >= 600;
         public static bool IsPhone => IsTouch && !IsTablet;
 

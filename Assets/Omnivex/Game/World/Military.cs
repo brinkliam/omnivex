@@ -17,12 +17,12 @@ namespace OMX.Game
         public float Rate = 1f;      // Ascension and Quiet Step scale how fast noise turns into stars
         public int Layout = 2;       // which force a world fields: streets (2-3) or air and orbit (4-5)
         public float Quiet { get; private set; }   // seconds since the last loud act
-        float _spawnT;
+        float _spawnT, _showerT;
         int _lastStars;
         public System.Action<int> OnStarsChanged;
         Rng _rng = new Rng(77);
 
-        public void Begin(float startAlert = 0.4f) { Alert = startAlert; Quiet = 0; _lastStars = 0; Active = true; }
+        public void Begin(float startAlert = 0.4f) { Alert = startAlert; Quiet = 0; _lastStars = 0; _showerT = 6; Active = true; }
         /// <summary>While a stage boss is out, the army holds back so the fight stays a duel.</summary>
         public System.Func<bool> BossFight;
         public void End() { Active = false; Alert = 0; }
@@ -39,8 +39,9 @@ namespace OMX.Game
         public void OnAte(Critter c)
         {
             if (c.Kind == Kinds.Townsfolk) Noise(0.035f);
-            else if (c.Kind == Kinds.Car) Noise(0.06f);
+            else if (Kinds.IsVehicle(c.Kind)) Noise(0.06f);
             else if (c.Kind.Military) Noise(0.2f);
+            else if (Layout >= 5 && c.Kind.World == 5) Noise(c.Kind == Kinds.Planetoid || c.Kind == Kinds.StarSeed ? 0.012f : 0.006f);   // nobody lives in space to raise the alarm: the sky itself minds being eaten
         }
 
         public void OnBuilding(Building b) => Noise(TownRules.CollapseNoise(b.KilledByPlayer, b.Tree, b.H));
@@ -61,6 +62,7 @@ namespace OMX.Game
                 OnStarsChanged?.Invoke(stars);
             }
 
+            if (Layout >= 5 && Stars > 0) Shower(dt);
             _spawnT -= dt;
             if (_spawnT > 0) return;
             _spawnT = 1.2f;
@@ -71,15 +73,15 @@ namespace OMX.Game
                 if (!c.Alive) continue;
                 if (c.Kind == Kinds.Police) police++;
                 else if (c.Kind == Kinds.Soldier) soldiers++;
-                else if (c.Kind == Kinds.Heli) helis++;
+                else if (Kinds.IsGunship(c.Kind)) helis++;
                 else if (c.Kind == Kinds.Tank) tanks++;
-                else if (c.Kind == Kinds.Drone) drones++;
+                else if (Kinds.IsHunter(c.Kind)) drones++;
             }
             if (Layout >= 4)
             {
                 // from orbit there are no squad cars: interceptors first, then hunter drones, then (on a planet) siege armour
-                if (stars >= 1 && helis < 1 + stars) { Spawn(Kinds.Heli, 1); return; }
-                if (stars >= 2 && drones < stars * 2) { Spawn(Kinds.Drone, 2); return; }
+                if (stars >= 1 && helis < 1 + stars) { Spawn(Kinds.GunshipFor(Layout), 1); return; }
+                if (stars >= 2 && drones < stars * 2) { Spawn(Kinds.HunterFor(Layout), 2); return; }
                 if (Layout == 4 && stars >= 3 && tanks < stars - 2) Spawn(Kinds.Tank, 1, true);
                 return;
             }
@@ -88,6 +90,23 @@ namespace OMX.Game
             if (stars >= 3 && helis < stars - 2) { Spawn(Kinds.Heli, 1); return; }
             if (stars >= 4 && tanks < stars - 3) { Spawn(Kinds.Tank, 1, true); return; }
             if (stars >= 5 && drones < 4) Spawn(Kinds.Drone, 2);
+        }
+
+        /// <summary>
+        /// Space has weather instead of an army: once the suns have noticed you, shooting stars rain down now and then. Painted rings show where, one after
+        /// the other, the first where you are heading. The more alarmed the sky, the thicker and the more often. A boss fight stays a duel.
+        /// </summary>
+        void Shower(float dt)
+        {
+            if (BossFight != null && BossFight()) { _showerT = Mathf.Max(_showerT, 10); return; }
+            _showerT -= dt; if (_showerT > 0 || !Player.Controllable) return;
+            _showerT = _rng.Range(15f, 20f) - Stars * 1.3f;
+            var pp = Player.transform.position; int n = 4 + Stars * 2;
+            for (int i = 0; i < n; i++)
+            {
+                float a = _rng.Range(0, Mathf.PI * 2), r = i == 0 ? 0 : (5 + Player.Radius * 3f) * Mathf.Sqrt(_rng.Range(0.05f, 1f));
+                Projectiles.I.Strike(pp + Player.Velocity * (1f + i * 0.12f) + new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * r, 1.6f + i * 0.22f, 1.8f + Player.Radius * 0.5f, 14, "angry_meteor");
+            }
         }
 
         void Spawn(CritterKind k, int n, bool fromBase = false)

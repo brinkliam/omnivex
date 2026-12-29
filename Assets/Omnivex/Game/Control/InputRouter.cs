@@ -19,6 +19,8 @@ namespace OMX.Game
         public Func<Vector2, bool> BlockedByUi;
         public event Action OnDash;
         public event Action OnPause;
+        /// <summary>When set, steers instead of the player (used by the Editor's picture and balance checks).</summary>
+        public Vector2? Autopilot;
 
         int _touchId = -1;
         readonly System.Collections.Generic.HashSet<int> _knownTouches = new System.Collections.Generic.HashSet<int>();
@@ -32,9 +34,9 @@ namespace OMX.Game
         {
             get
             {
-                var sa = Screen.safeArea;
+                var sa = DeviceInfo.SafeArea;
                 float r = StickRadius;
-                float pad = Mathf.Max(16f, Mathf.Min(Screen.width, Screen.height) * 0.03f);
+                float pad = Mathf.Max(16f, Mathf.Min(DeviceInfo.W, DeviceInfo.H) * 0.03f);
                 return new Vector2(sa.xMin + r * 1.55f + pad, sa.yMin + r * 1.55f + pad);
             }
         }
@@ -44,6 +46,17 @@ namespace OMX.Game
         {
             UsingFixed = (pos - FixedCenter).magnitude < StickRadius * 1.5f;
             return UsingFixed ? FixedCenter : pos;
+        }
+
+        /// <summary>A finger or the mouse button is down anywhere on the screen, menus included.</summary>
+        public static bool Touching
+        {
+            get
+            {
+                var ts = Touchscreen.current;
+                if (ts != null) foreach (var t in ts.touches) if (t.press.isPressed) return true;
+                return Mouse.current != null && Mouse.current.leftButton.isPressed;
+            }
         }
 
         void Awake() => I = this;
@@ -124,6 +137,7 @@ namespace OMX.Game
                 var v = (StickPos - StickOrigin) / r;
                 if (v.magnitude > 0.12f) move = v;
             }
+            if (Autopilot.HasValue) move = Autopilot.Value;
             StickActive = stick && Enabled;
             Move = Enabled ? Vector2.ClampMagnitude(move, 1f) : Vector2.zero;
         }
@@ -131,11 +145,11 @@ namespace OMX.Game
         /// <summary>Touches starting this close to the screen border are treated as a resting palm and ignored.</summary>
         static bool IsEdge(Vector2 p)
         {
-            float m = Mathf.Max(12f, Mathf.Min(Screen.width, Screen.height) * 0.035f);
-            return p.x < m || p.y < m || p.x > Screen.width - m || p.y > Screen.height - m;
+            float m = Mathf.Max(12f, Mathf.Min(DeviceInfo.W, DeviceInfo.H) * 0.035f);
+            return p.x < m || p.y < m || p.x > DeviceInfo.W - m || p.y > DeviceInfo.H - m;
         }
 
         /// <summary>The fixed stick, or anywhere in the left 60% of the screen (where a floating stick may start).</summary>
-        bool InStickZone(Vector2 p) => (p - FixedCenter).magnitude < StickRadius * 1.6f || p.x < Screen.width * 0.6f;
+        bool InStickZone(Vector2 p) => (p - FixedCenter).magnitude < StickRadius * 1.6f || p.x < DeviceInfo.W * 0.6f;
     }
 }

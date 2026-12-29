@@ -134,6 +134,26 @@ namespace OMX.Tests
             Assert.IsTrue(s.goals.All(g => !g.claimed && g.progress == 0), "a new day brings fresh goals");
         }
 
+        [Test] public void NobodyIsAskedForSomethingOutOfReach()
+        {
+            var town = new[] { "cars", "buildings", "military", "stage_clear" };
+            for (int best = 1; best <= Stages.Count; best++)
+            {
+                var kinds = new System.Collections.Generic.HashSet<string>();
+                for (int day = 0; day < 90; day++)
+                {
+                    var s = new SaveData { bestStage = best }; DailyGoals.EnsureToday(s, Day.AddDays(day)); for (int i = 0; i < 3; i++) DailyGoals.Reroll(s, i, day + i);
+                    Assert.AreEqual(3, s.goals.Select(g => g.stat).Distinct().Count());
+                    foreach (var g in s.goals)
+                    {
+                        kinds.Add(g.stat); var def = DailyGoals.Pool.First(p => p.Text == g.text); Assert.LessOrEqual(def.World, best, g.text);
+                        if (best == 1) { Assert.IsFalse(town.Contains(g.stat), g.text + " for somebody who has never left the pond"); if (g.stat == "biomass_run") Assert.Less(g.target, Fmt.Points(Stages.BossAt[1])); }
+                    }
+                }
+                Assert.GreaterOrEqual(kinds.Count, best == 1 ? 7 : 10, "enough variety for weeks");
+            }
+        }
+
         [Test] public void AchievementsPayOnceAndGrantForms()
         {
             var s = new SaveData();
@@ -177,6 +197,18 @@ namespace OMX.Tests
             Assert.IsTrue(Stages.CanStartAt(s, 3));
             Assert.IsFalse(Stages.CanStartAt(s, 4));
             for (int i = 2; i <= Stages.Count; i++) Assert.Greater(Stages.BossAt[i], Stages.StartBiomass[i], "each stage has room to grow before its boss");
+        }
+
+        /// <summary>The pond stays gentle, and no later world is milder than the one before it.</summary>
+        [Test] public void LaterWorldsHitHarderButThePondStaysGentle()
+        {
+            Assert.AreEqual(Stages.Count + 1, Stages.Danger.Length);
+            Assert.AreEqual(1f, Stages.Danger[1], "the pond is where everybody learns to play");
+            for (int i = 2; i <= Stages.Count; i++)
+            {
+                Assert.GreaterOrEqual(Stages.Danger[i], Stages.Danger[i - 1]);
+                Assert.LessOrEqual(Stages.Danger[i], Stages.Danger[i - 1] * 1.6f, "no wall between two worlds");
+            }
         }
 
         [Test] public void OldSavesMigrateToV2()

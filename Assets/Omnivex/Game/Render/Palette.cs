@@ -4,13 +4,9 @@ using UnityEngine;
 namespace OMX.Game
 {
     /// <summary>
-    /// ART BIBLE — Stage 1, "Vireth Tidepool"
-    /// Style: Bioluminescent micro-abyss: glossy wet organisms glowing against a deep teal tide pool; everything alive
-    ///        glows, everything dead goes dark.
-    /// Palette: silt #0E2A33 · reef #1B3B47 · flora #2FD39A · flesh #FF4F7B · mineral #7FD6FF · volt #FFE04A ·
-    ///          toxin #B25CFF · void #8C5CFF · abyss shadow #06141A · accent (Omnivex) #3CF2D8.
-    /// Mood: cold shafts of surface light from above, warm living light from below; teal depth fog swallows the edges.
-    /// Every colour in the game reads from this file.
+    /// The colours that mean something, in every world. (How each world is lit: Mood in View/Look.cs. How the menus look: UI/Skin.cs.)
+    /// Style: glossy toys on a clean, bright floor. The creature is teal and warm orange and nothing else is; food is colourful,
+    /// red (Danger) only ever means "this hurts", gold is always good news.
     /// </summary>
     public static class Palette
     {

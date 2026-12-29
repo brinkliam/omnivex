@@ -32,7 +32,9 @@ namespace OMX.Game
         public System.Action OnSecondWind;
 
         public void SetWorldScale(float s) { WorldScale = Mathf.Max(1f, s); Radius = Genome != null ? Genome.Radius / WorldScale : Radius; }
-        float FeedMul => (FrenzyTime > 0 ? 1.5f : 1f) * BiomassScale * Mods.BiomassMul;
+        /// <summary>The golden seconds after a filled meter: quicker, tougher, and everything counts double.</summary>
+        bool Feasting => Feel.I != null && Feel.I.Feasting;
+        float FeedMul => (FrenzyTime > 0 ? 1.5f : 1f) * (Feasting ? FeastMeter.FeastBiomass : 1f) * BiomassScale * Mods.BiomassMul;
         public Vector3 Velocity { get; private set; }
         public Vector3 MouthPoint => transform.position + transform.forward * Radius * 0.55f;
         public float MouthRadius => Radius * (0.85f + (Genome.Current.Reach - 1f) * 0.55f) * (_dashT > 0 ? 1.25f : 1f);
@@ -69,7 +71,8 @@ namespace OMX.Game
             Kills = 0; Dashes = 0; FrenzyTime = 0; _secondWindUsed = false;
             _vel = Vector3.zero; _dashCd = 0; _invuln = 1.5f;
             transform.position = new Vector3(0, Arena.HeightAt(0, -12) + Radius, -12);
-            _heading = 0;
+            _heading = 160;   // looks at you, a little to the side
+            transform.rotation = Quaternion.Euler(0, _heading, 0);
             transform.localScale = Vector3.one * Radius * 2;
             gameObject.SetActive(true);
         }
@@ -88,12 +91,14 @@ namespace OMX.Game
             _dashT = 0.32f; _dashCd = DashCooldownTotal; Dashes++;
             var dir = transform.forward;
             _vel = dir * Speed() * (2.6f + Genome.Current.Dash * 0.3f);
-            Audio?.Play("dash", 0.7f, 1f + UnityEngine.Random.Range(-0.05f, 0.05f));
-            Fx.I.Burst(transform.position - dir * Radius, Palette.Hdr(Palette.Accent, 2f), 10, 3, Radius * 0.3f, 0.4f);
+            Audio?.Play("dash", 0.7f, 1f + UnityEngine.Random.Range(-0.05f, 0.05f)); Haptics.Tap();
+            Fx.I.Burst(transform.position - dir * Radius, Palette.Hdr(Body.GlowColor, 2f), 10, 3, Radius * 0.3f, 0.4f);
+            Fx.I.Dust(transform.position + Vector3.down * Radius * 0.6f, Radius * 0.8f, new Color(0.96f, 0.88f, 0.72f, 0.8f), 7, 2.4f); _wakeT = 0;
             Rig.Punch(0.04f);
         }
 
-        float Speed() => Genome.Current.Speed * (0.55f + Radius * 0.9f) * (Hidden ? 0.8f : 1f);
+        float Speed() => Genome.Current.Speed * (0.55f + Radius * 0.9f) * (Hidden ? 0.8f : 1f) * (Feasting ? FeastMeter.FeastSpeed : 1f);
+        float _wakeT;
 
         void Update()
         {
@@ -114,6 +119,7 @@ namespace OMX.Game
             _dashT -= dt; _dashCd -= dt; _invuln -= dt; _meleeCd -= dt;
             if (_wasDashing && _dashT <= 0 && s.Quake > 0) Quake(s);
             _wasDashing = _dashT > 0;
+            if (_dashT > 0 && (_wakeT -= dt) <= 0) { _wakeT = 0.028f; Fx.I.Wake(transform.position, -transform.forward, Radius, Palette.Hdr(Feasting ? Feel.Gold : Body.GlowColor, 1.8f)); }
             if (_dashT <= 0)
             {
                 float accel = 1 - Mathf.Exp(-dt * (2.4f + s.Turn * 0.35f));
@@ -134,6 +140,10 @@ namespace OMX.Game
             float bank = Mathf.Clamp(Mathf.DeltaAngle(_heading, Mathf.Atan2(want.x, want.z) * Mathf.Rad2Deg), -40, 40) * (want.sqrMagnitude > 0.1f ? 0.3f : 0);
             transform.rotation = Quaternion.Euler(0, _heading, -bank);
             Body.Speed01 = Mathf.Clamp01(_vel.magnitude / Mathf.Max(1, Speed() * 1.6f));
+            Body.GroundSpeed = _vel.magnitude; Body.Diameter = Radius * 2; Body.Dashing = _dashT > 0; Body.Dead = !IsAlive;
+            Body.Weak = IsAlive ? Mathf.Clamp01((0.35f - Health / MaxHealth) / 0.35f) : 0;
+            Body.SetForm(CreatureBody.FormFor(Genome.Tier));
+            if ((_senseT -= dt) <= 0) { _senseT = 0.1f; Sense(); }
 
             // stealth: drift slowly inside the kelp and predators lose you
             var zone = Arena.ZoneAt(pos);
@@ -142,6 +152,7 @@ namespace OMX.Game
 
             if (IsAlive && s.Regen > 0) Health = Mathf.Min(MaxHealth, Health + s.Regen * dt);
             if (FrenzyTime > 0) FrenzyTime -= dt;
+            Pace.Tick(dt);
 
             Abilities(s, dt);
 
@@ -150,11 +161,41 @@ namespace OMX.Game
             Rig.TargetVelocity = _vel;
         }
 
+        float _senseT;
+        /// <summary>What the face reacts to: the next bite, the nearest danger, or the boss.</summary>
+        void Sense()
+        {
+            var p = transform.position; var fwd = transform.forward; float best = 0.02f, food = 0, fear = 0; Vector3? look = null;
+            var live = Eco.Live;
+            for (int i = 0; i < live.Count; i++)
+            {
+                var c = live[i];
+                if (!c.Alive || c.Digest >= 0 || c.Kind.Brain == Brain.Ally) continue;
+                var d = c.Pos - p; d.y = 0; float m = Mathf.Max(0.01f, d.magnitude), gap = m - c.Radius - Radius * 0.7f;
+                float ahead = Vector3.Dot(fwd, d / m), score;
+                if (c.Kind.Brain == Brain.Morsel || c.Radius < Radius * c.Kind.EatRatio)
+                {
+                    float near = Mathf.Clamp01(1 - gap / (Radius * 2.4f));
+                    food = Mathf.Max(food, near * Mathf.SmoothStep(0, 1, ahead * 1.6f + 0.2f)); score = near * (0.55f + 0.45f * ahead);
+                }
+                else if (c.Hostile)
+                {
+                    float near = Mathf.Clamp01(1 - gap / (Radius * 5 + 3));
+                    fear = Mathf.Max(fear, near * Mathf.Clamp01(c.Radius / Radius)); score = near * 1.4f;
+                }
+                else continue;
+                if (score > best) { best = score; look = c.Pos; }
+            }
+            var boss = BossAim?.Invoke(p, 16 + Radius * 6);
+            if (boss.HasValue && best < 0.75f) look = boss.Value + Vector3.up * Radius;
+            Body.LookAt = look; Body.Appetite = food; Body.Fear = Mathf.Clamp01(fear * 1.1f);
+        }
+
         void Abilities(Stats s, float dt)
         {
             var p = transform.position;
             // lure + gravity: small things drift into the mouth
-            float pull = s.Lure + s.Gravity * 1.6f;
+            float pull = s.Lure + s.Gravity * 1.6f + (Feasting ? FeastMeter.FeastPull : 0f);
             if (pull > 0)
             {
                 float range = Radius * (3.5f + s.Lure * 1.2f + s.Gravity * 3.5f) + 2;
@@ -239,7 +280,7 @@ namespace OMX.Game
                 {
                     _empT = 0;
                     float range = Radius * 4 + 6;
-                    Eco.ForEachNear(p, range + 10, (c, d) => { if (c.Kind.Military || c.Kind == Kinds.Car) { c.Stun = 2.5f + s.Emp; Eco.Damage(c, 10 * s.Emp); } });
+                    Eco.ForEachNear(p, range + 10, (c, d) => { if (c.Kind.Military || Kinds.IsVehicle(c.Kind)) { c.Stun = 2.5f + s.Emp; Eco.Damage(c, 10 * s.Emp); } });
                     Fx.I.Ring(p, Palette.Hdr(Palette.Of(Dna.Volt), 3f), Radius, range, 0.5f, 0.06f);
                     Audio?.Play("zap", 0.8f, 0.6f);
                 }
@@ -255,6 +296,18 @@ namespace OMX.Game
         public Action<Vector3, float, float> BossHook;     // area damage that should also reach the boss
         /// <summary>Dev only: biomass gained per source (kind id, "ichor:Dna", "scenery", "ally").</summary>
         public Action<string, float> DevTally;
+        /// <summary>Keeps every world as long as it should be, however strong this creature turns out.</summary>
+        public readonly GrowthPace Pace = new GrowthPace(); public int Stage = 1;
+        /// <summary>Damage taken and hits counted since the game started, for the test player's report.</summary>
+        public float Hurts { get; private set; } public int Hits { get; private set; }
+
+        /// <summary>Everything that is eaten goes through here. Returns the number of evolutions it brought.</summary>
+        int Grow(string source, float value, Dna dna)
+        {
+            // only the appetite itself is measured: a feast, a growth power, a lab upgrade or a boost always gives exactly what it says
+            float mult = FeedMul * Pace.Share(Stage, Genome.BiomassTotal, value * BiomassScale);
+            DevTally?.Invoke(source, value * mult * Genome.Current.Biomass); return Genome.Feed(value, dna, mult);
+        }
         public Func<Vector3, float, Vector3?> BossAim;
 
         void HatchSpawnling(Vector3 at)
@@ -286,7 +339,8 @@ namespace OMX.Game
                     _meleeCd = Dashing ? 0.2f : 0.4f;
                     Eco.Damage(c, 16f * Genome.Current.Bite * (0.6f + Radius * 0.5f) * (Dashing ? 2f : 1f));
                     Body.Swallow(0.25f);
-                    Fx.I.Burst(c.Pos, Palette.Hdr(Palette.Of(c.Dna), 2.2f), 6, 3, 0.15f * Radius, 0.3f);
+                    Fx.I.Chomp(Vector3.Lerp(MouthPoint, c.Pos, 0.4f), transform.forward, c.Body.A, c.Body.B, Radius * 0.8f, Dashing ? 0.6f : 0.2f);
+                    Audio?.Gulp(Dashing ? 0.6f : 0.2f, !Dashing); if (Dashing) { Haptics.Bump(); Feel.I?.HitStop(0.04f); }
                     if (!c.Alive) return;
                 }
                 // bigger hostile things bite
@@ -319,23 +373,26 @@ namespace OMX.Game
         {
             var k = c.Kind;
             float value = c.Value > 0 ? c.Value : Genome.ValueOf(c.Radius) * (k.Rare ? 3f : 1f);
-            float mult = FeedMul;
-            int before = Genome.PendingEvolutions;
-            int unlocked = Genome.Feed(value, c.Dna, mult);
-            DevTally?.Invoke(k.Brain == Brain.Morsel ? "ichor:" + c.Dna : k.Id, value * mult * Genome.Current.Biomass);
+            float ratio = c.Radius / Radius, had = Genome.BiomassTotal;
+            int unlocked = Grow(k.Brain == Brain.Morsel ? "ichor:" + c.Dna : k.Id, value, c.Dna);
             Eco.BeginDigest(c);
-            Body.Swallow(Mathf.Clamp(c.Radius / Radius, 0.2f, 0.9f));
-            _growPulse = Mathf.Min(1, _growPulse + c.Radius / Radius);
-            var col = Palette.Of(c.Dna);
-            Fx.I.Absorb(c.Pos, MouthPoint, Palette.Hdr(col, 2.2f), 6 + (int)(c.Radius / Radius * 10), c.Radius);
-            Rig.Punch(0.01f + c.Radius / Radius * 0.02f);
-            Audio?.Gulp(c.Radius / Radius, k.Brain == Brain.Morsel);
+            Body.Swallow(Mathf.Clamp(ratio, 0.2f, 0.9f));
+            _growPulse = Mathf.Min(1, _growPulse + ratio);
+            Feel.I?.Bite(c, ratio, Genome.BiomassTotal - had);
             // the toxin tax: Toxblooms burn going down unless you're adapted to toxins
             if (k.ContactDamage > 0 && k.Dna == Dna.Toxin && Genome.Share(Dna.Toxin) < 0.25f && Genome.Level("acid") == 0)
                 TakeDamage(k.ContactDamage, c.Pos, true);
             if (k != Kinds.Morsel) Kills++;
             if (UnityEngine.Random.value < Genome.Current.Spores && Eco.Allies < 8 && k.Brain != Brain.Morsel) HatchSpawnling(c.Pos);
-            OnAte?.Invoke(c, value * mult);
+            OnAte?.Invoke(c, Genome.BiomassTotal - had);
+            if (unlocked > 0) OnEvolutionReady?.Invoke(Genome.PendingEvolutions);
+        }
+
+        /// <summary>One crumb of plankton (see Crumbs): hardly any food, but it keeps the chain alive.</summary>
+        public void Nibble(Vector3 at, float value, Dna dna, int step, bool last)
+        {
+            int unlocked = Grow("crumbs", value, dna);
+            Body.Swallow(0.06f); Feel.I?.Nibble(at, dna, step, last);
             if (unlocked > 0) OnEvolutionReady?.Invoke(Genome.PendingEvolutions);
         }
 
@@ -355,23 +412,23 @@ namespace OMX.Game
         {
             float range = Radius * (2.5f + s.Quake);
             Fx.I.Ring(transform.position, Palette.Hdr(Palette.Of(Dna.Mineral), 3f), Radius * 0.5f, range, 0.6f, 0.08f);
-            Fx.I.Burst(transform.position, new Color(0.5f, 0.48f, 0.5f, 1), 14, 6, Radius * 0.4f, 1f, true);
+            Fx.I.Dust(transform.position + Vector3.down * Radius * 0.6f, Radius * 1.4f, new Color(0.92f, 0.84f, 0.70f, 0.95f), 18, 3.4f);
+            Fx.I.Chips(transform.position, new Color(0.72f, 0.62f, 0.50f), new Color(0.52f, 0.46f, 0.42f), 14, Radius * 8, Radius * 0.24f); Haptics.Thud();
             Rig.Shake(0.3f); Rig.Punch(-0.05f);
             Audio?.Play("slam", 0.7f, 1.3f);
             Arena.DamageStructures(transform.position, range, 60 * s.Quake * Radius, Instigator.Player);
-            Eco.ForEachNear(transform.position, range, (c, d) => { if (c.Hostile || c.Kind == Kinds.Car) { c.Stun = 1.2f; Eco.Damage(c, 25 * s.Quake); } });
+            Eco.ForEachNear(transform.position, range, (c, d) => { if (c.Hostile || Kinds.IsVehicle(c.Kind)) { c.Stun = 1.2f; Eco.Damage(c, 25 * s.Quake); } });
             BossHook?.Invoke(transform.position, range, 40 * s.Quake);
         }
 
         /// <summary>Swallow a piece of scenery (a tree, a building's remains) for biomass.</summary>
         public void Consume(float value, Dna dna, Vector3 at, float bulge)
         {
-            int unlocked = Genome.Feed(value, dna, FeedMul);
-            DevTally?.Invoke("scenery", value * FeedMul * Genome.Current.Biomass);
+            float had = Genome.BiomassTotal; int unlocked = Grow("scenery", value, dna);
             Fx.I.Absorb(at, MouthPoint, Palette.Hdr(Palette.Of(dna), 2.2f), 8, Radius * 0.4f);
             Body.Swallow(bulge);
             _growPulse = Mathf.Min(1, _growPulse + 0.3f);
-            Audio?.Gulp(0.5f, false);
+            Feel.I?.Snack(at, dna, Genome.BiomassTotal - had);
             if (unlocked > 0) OnEvolutionReady?.Invoke(Genome.PendingEvolutions);
         }
 
@@ -387,8 +444,7 @@ namespace OMX.Game
         public void FeedFromAlly(Critter victim)
         {
             float value = Genome.ValueOf(victim.Radius) * 0.6f;
-            int unlocked = Genome.Feed(value, victim.Dna, FeedMul);
-            DevTally?.Invoke("ally", value * FeedMul * Genome.Current.Biomass);
+            int unlocked = Grow("ally", value, victim.Dna);
             Fx.I.Absorb(victim.Pos, transform.position, Palette.Hdr(Palette.Accent, 1.5f), 4, victim.Radius);
             OnAte?.Invoke(victim, value);
             if (unlocked > 0) OnEvolutionReady?.Invoke(Genome.PendingEvolutions);
@@ -398,15 +454,16 @@ namespace OMX.Game
         {
             if (RunEnded || !IsAlive || (_invuln > 0 && !ignoreInvuln)) return;
             if (_dashT > 0 && !ignoreInvuln) { Fx.I.Burst(transform.position, Palette.Hdr(Palette.Accent, 2f), 4, 3, Radius * 0.2f, 0.3f); return; }   // dashing slips through
-            float dmg = amount * Mods.EnemyDamage * (1 - Genome.Current.Armor);
-            Health -= dmg;
+            float dmg = amount * Stages.Danger[Mathf.Clamp(Stage, 0, Stages.Count)] * Mods.EnemyDamage * (1 - Genome.Current.Armor) * (Feasting ? FeastMeter.FeastArmor : 1f);
+            Health -= dmg; Hurts += dmg; Hits++;
             _invuln = 0.45f;
             Body.Hit();
             var away = transform.position - from; away.y = 0;
             _vel += away.normalized * (4 + Radius * 2);
             Rig.Shake(0.25f + dmg / MaxHealth);
-            Fx.I.Burst(transform.position, Palette.Hdr(Palette.Danger, 2f), 10, 4, Radius * 0.3f, 0.5f, true);
+            Fx.I.Chomp(transform.position, away.normalized, Body.Paint, Body.Trim, Radius, 0.7f);
             Audio?.Play("hurt", 0.8f, 1f + UnityEngine.Random.Range(-0.08f, 0.08f));
+            Feel.I?.Hurt(dmg);
             OnHurt?.Invoke(dmg);
             if (Health <= 0 && Mods.SecondWind && !_secondWindUsed)
             {
@@ -419,8 +476,9 @@ namespace OMX.Game
             if (Health <= 0)
             {
                 Health = 0;
-                Fx.I.Burst(transform.position, Palette.Hdr(Palette.Accent, 3f), 40, 7, Radius * 0.6f, 1.2f);
-                Fx.I.Ring(transform.position, Palette.Hdr(Palette.Accent, 3f), Radius, Radius * 6, 0.8f);
+                for (int i = 0; i < 3; i++) Fx.I.Chomp(transform.position + UnityEngine.Random.insideUnitSphere * Radius * 0.4f, Vector3.up, Body.Paint, Body.Trim, Radius * 1.4f, 1f);
+                Fx.I.Burst(transform.position, Palette.Hdr(Body.GlowColor, 3f), 30, 7, Radius * 0.6f, 1.2f);
+                Fx.I.Ring(transform.position, Palette.Hdr(Body.GlowColor, 3f), Radius, Radius * 6, 0.8f);
                 OnDied?.Invoke();
             }
         }

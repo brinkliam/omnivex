@@ -1,5 +1,8 @@
 # Omnivex Roadmap
 
+> The first plan and the diary of the first builds (November 2026), kept as history. All five worlds are built. For how the game looks and
+> works today read [OVERHAUL.md](OVERHAUL.md) and [CONTENT_PLAN.md](CONTENT_PLAN.md).
+
 Engine: **Unity 6000.6.9f1, URP**. Unity was chosen because it has first-class Android and iOS builds, the LevelPlay ads and Unity IAP SDKs, and URP's mobile-scalable renderer and post-processing. This machine already has the Editor with Android and WebGL modules installed, and Unity's CLI can drive the Editor for builds, tests and captures. A browser-only engine was rejected: it can't ship native ad mediation or reach the visual bar.
 
 ## Architecture
@@ -128,3 +131,23 @@ The scene holds one object (`Bootstrap`), which builds everything from code and 
   - the Bastion's patterns and death
   - the stage clear
 - **Deployed:** https://omnivex-one.vercel.app (Vercel project "omnivex", PaintFlow team, serving `web/` from main). Repo: https://github.com/brinkliam/omnivex
+
+### 2026-12-27 to 2026-12-29: the overhaul
+
+Everything the player sees and hears was made again, and the game around it was filled up. How it is made: [OVERHAUL.md](OVERHAUL.md).
+
+- **Look:** one glossy toy style for the creature (six bodies, 17 hats, 17 skins), all prey, five bosses, five worlds, effects, icons, menus, start-up picture, store pictures.
+- **Sound:** 18 pieces of music and 92 sounds, all made by `tools/audio`.
+- **Pace:** every world lasts about three to four minutes up to its boss, with a new power every 20 to 30 seconds (`GrowthPace`). Before, a strong creature emptied a world in under a minute.
+  Measured with the test player: boss after 192 s (pond), 149 to 192 s (town), 159 to 189 s (city), 236 s (planet), 228 s (space).
+- **More to eat:** about three times as much on the screen, in schools and crowds. Loose pieces fly to the creature.
+- **Bosses** walk in with their weak spot open, wait until all powers are picked, burst into 14 big pieces, and an arrow leads back to one you ran from.
+- **Danger:** the pond stays gentle, every later world hits a little harder (`Stages.Danger`), and space has its own weather: once the suns have noticed you, shooting stars rain down
+  on painted rings.
+- **Reasons to come back:** level, eggs, album, daily gift, three daily goals, daily run, hunts, feasts, records, world prizes.
+- **Ads:** age-aware layer (birthday question between two games, never at the door), nothing in the first minutes, no reward ads under 13. Still simulated in every build ([MONETIZATION.md](MONETIZATION.md)).
+- **Fixed on the way:** powers were missing for whoever started in world 3 or later; the creature could vanish on slow phones; old alerts showed up in the next world; heads of tall bosses were cut off;
+  houses hid a boss walking in; daily goals could ask for things out of reach.
+- **Played as a website before release** (invisible phone, `tools/web`): 55 to 60 pictures a second in all five worlds. Fixed from that: the camera behind the near edge of the pond, jagged shadows
+  from the rim, blurry rocks, hard edges in painted light, the arrow on top of the boss bar, messages that came too late, too loud moments, the full-screen button over DONE, a slow start.
+- **Tests:** 111/111 EditMode tests pass.

@@ -34,8 +34,12 @@ namespace OMX.Core
 
         // ----------------------------------------------------------------- growth
 
-        /// <summary>Biomass needed for the n-th evolution (1-based). Gentle power curve, never exponential.</summary>
-        public static float EvolutionThreshold(int n) => n <= 0 ? 0 : (float)(4.0 * Math.Pow(n, 1.6) * (n > 12 ? Math.Pow(n / 12.0, 1.2) : 1.0));
+        /// <summary>
+        /// Biomass needed for the n-th evolution (1-based). Growth is a matter of ratios (see GrowthPace), so equal steps in ratio are equal steps in time: ten
+        /// evolutions before the pond's boss, the first ones quickest, and about eight in every world after it. A full bar means a new power, not a queue.
+        /// </summary>
+        public static float EvolutionThreshold(int n) => n <= 0 ? 0 : n <= PondSteps ? (float)(8 * (Math.Pow(1 + Stages.BossAt[1] / 8.0, Math.Pow(n / PondSteps, 1.15)) - 1)) : (float)(Stages.BossAt[1] * Math.Pow(1.165, n - PondSteps));
+        const double PondSteps = 10.5;   // the tenth comes just before the boss
 
         /// <summary>Creature radius from total biomass. Cube-root-ish so mass feels like volume.</summary>
         public static float RadiusFor(float biomass) => 0.5f * (float)Math.Pow(1.0 + biomass / 8.0, 0.42);
@@ -48,9 +52,10 @@ namespace OMX.Core
         public float PrevThreshold => EvolutionThreshold(ThresholdsCrossed);
 
         public static readonly string[] TierNames = { "Speck", "Mite", "Grub", "Hunter", "Brute", "Apex", "Ravager", "Behemoth", "Colossus",
-            "Titan", "Kaiju", "Leviathan", "Worldbreaker", "Planetkiller", "Starving God", "Void Titan", "Star Eater", "Omnivex" };
+            "Titan", "Kaiju", "Leviathan", "Worldbreaker", "Planet Eater", "Sun Hunter", "Void Titan", "Star Eater", "Omnivex" };
         static readonly float[] TierAt = { 0, 10, 40, 100, 200, 320, 500, 760, 1100, 1700, 2700, 4000, 6500, 10500, 16000, 25000, 40000, 58000 };
-        public int Tier { get { int t = 0; for (int i = 0; i < TierAt.Length; i++) if (BiomassTotal >= TierAt[i]) t = i; return t; } }
+        public int Tier => TierFor(BiomassTotal);
+        public static int TierFor(float biomass) { int t = 0; for (int i = 0; i < TierAt.Length; i++) if (biomass >= TierAt[i]) t = i; return t; }
         public static float TierThreshold(int tier) => TierAt[Math.Max(0, Math.Min(TierAt.Length - 1, tier))];
 
         /// <summary>Feed the genome. Returns how many new evolutions became available.</summary>
@@ -94,6 +99,17 @@ namespace OMX.Core
                     if (o.Count == 0) SkipEvolution(); else Apply(o[0].Id);
                 }
             }
+        }
+
+        /// <summary>
+        /// What a creature standing in this world has behind it: every world before it and the gifts of their bosses. Without it, somebody who starts in a later
+        /// world would never see the powers that belong to the big creatures.
+        /// </summary>
+        public void Arrive(int stage)
+        {
+            for (int s = 2; s <= stage; s++) Flags.Add("stage" + s);
+            if (stage >= 2) Flags.Add("matriarch_infection");
+            if (stage >= 3) Flags.Add("bastion_core");
         }
 
         /// <summary>A free evolution not tied to biomass (Primed Egg, boss infection).</summary>

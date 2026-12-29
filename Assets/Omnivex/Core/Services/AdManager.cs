@@ -45,8 +45,12 @@ namespace OMX.Core
         /// <summary>Raised when a pending ad is abandoned by the timeout (UI closes any overlay it opened).</summary>
         public event Action<string> OnTimedOut;
         public bool Busy => _inFlight;
-        public bool PersonalizedAds { get; private set; }
-        public bool ChildDirected { get; private set; }
+        /// <summary>The one reason that passes by itself: the next ad is still on its way.</summary>
+        public const string NotReady = "no ad ready";
+        public ConsentDecision Privacy { get; private set; } = new ConsentDecision();
+        /// <summary>Whether this player is past the first, ad-free stretch of the game (see FirstAds).</summary>
+        public Func<bool> Hooked = () => true;
+        int _rewardedThisSession;
         public bool Initialized { get; private set; }
         public string ProviderName => _provider.Name;
         public bool IsTestMode => _provider.IsTestMode;
@@ -59,28 +63,27 @@ namespace OMX.Core
             _config = config; _provider = provider; _clock = clock; _entitlements = entitlements; _analytics = analytics; _gate = gate;
         }
 
-        /// <summary>Only called once consent is resolved (see ConsentGate). Before that the manager reports "ads not initialised".</summary>
-        public void Initialize(Action<bool> done = null) => Initialize(new ConsentDecision(), done);
-
+        /// <summary>
+        /// Only called once age and consent are known (see ConsentGate). Before that the manager reports "ads not initialised". The network is
+        /// told about the player's age before it starts, and it does not start at all when this player gets no ads.
+        /// </summary>
         public void Initialize(ConsentDecision consent, Action<bool> done = null)
         {
-            PersonalizedAds = consent.PersonalizedAds && !consent.ChildDirected;
-            ChildDirected = consent.ChildDirected;
-            _provider.SetConsent(PersonalizedAds, ChildDirected);
-            _provider.Initialize(ok =>
-            {
-                Initialized = ok;
-                if (ok)
-                    foreach (var p in _config.placements) if (p.enabled) _provider.Load(p.id, p.format);
-                done?.Invoke(ok);
-            });
+            Privacy = consent;
+            if (!consent.AdsAllowed) { done?.Invoke(false); return; }
+            _provider.SetPrivacy(consent);
+            if (Initialized) { Preload(); done?.Invoke(true); return; }
+            _provider.Initialize(ok => { Initialized = ok; if (ok) Preload(); done?.Invoke(ok); });
         }
 
-        public void UpdateConsent(ConsentDecision consent)
+        void Preload() { foreach (var p in _config.placements) if (p.enabled) Request(p); }
+
+        /// <summary>The only way to the network: a player who gets no reward ads doesn't have any requested either.</summary>
+        void Request(PlacementConfig p)
         {
-            PersonalizedAds = consent.PersonalizedAds && !consent.ChildDirected;
-            ChildDirected = consent.ChildDirected;
-            _provider.SetConsent(PersonalizedAds, ChildDirected);
+            if (!Initialized || !Privacy.AdsAllowed) return;
+            if (p.format == AdFormat.Rewarded ? Privacy.Audience.RewardAds <= 0 : _entitlements != null && _entitlements.Has(Products.RemoveAds)) return;
+            _provider.Load(p.id, p.format);
         }
 
         /// <summary>Call every frame (real time). Resolves an ad whose provider never called back as a failure.</summary>
@@ -135,27 +138,31 @@ namespace OMX.Core
             if (p == null) { reason = "unknown placement"; return false; }
             if (!_config.adsEnabled || !p.enabled) { reason = "disabled"; return false; }
             if (!Initialized) { reason = "ads not initialised"; return false; }
+            if (!Privacy.AdsAllowed) { reason = "no ads for this player"; return false; }
+            if (p.format == AdFormat.Rewarded && Privacy.Audience.RewardAds <= 0) { reason = "no reward ads for this player"; return false; }
             if (_inFlight) { reason = "another ad is showing"; return false; }
             if (_gate != null && !_gate.IsOnline) { reason = "offline"; return false; }
             if (_lastShown.TryGetValue(placementId, out var last) && _clock.Now - last < p.cooldownSeconds) { reason = "cooling down"; return false; }
             if (p.maxPerSession > 0 && Count(_sessionCount, placementId) >= p.maxPerSession) { reason = "session limit"; return false; }
             if (p.maxPerDay > 0 && Count(_dayCount, placementId) >= p.maxPerDay) { reason = "daily limit"; return false; }
 
+            if (p.format == AdFormat.Rewarded && _rewardedThisSession >= Privacy.Audience.RewardAds) { reason = "session limit"; return false; }
             if (p.format == AdFormat.Interstitial)
             {
+                if (Hooked != null && !Hooked()) { reason = "new player"; return false; }
                 if (_entitlements != null && _entitlements.Has(Products.RemoveAds)) { reason = "ad-free"; return false; }
                 if (_gate != null && _gate.IsCriticalMoment) { reason = "critical moment"; return false; }
                 if (_clock.Now < _config.interstitialMinSessionSeconds) { reason = "too early in session"; return false; }
                 if (_clock.Now - _lastInterstitial < _config.interstitialGlobalCooldownSeconds) { reason = "interstitial cooldown"; return false; }
-                if (_interstitialsThisSession >= _config.interstitialMaxPerSession) { reason = "interstitial session cap"; return false; }
+                if (_config.interstitialMaxPerSession > 0 && _interstitialsThisSession >= _config.interstitialMaxPerSession) { reason = "interstitial session cap"; return false; }
                 if (!_gameplaySinceInterstitial) { reason = "no consecutive interstitials"; return false; }
                 if (_clock.Now - _lastRewarded < RewardedToInterstitialGapSeconds) { reason = "just watched a rewarded ad"; return false; }
             }
 
             if (!_provider.IsReady(placementId, p.format))
             {
-                _provider.Load(placementId, p.format);
-                reason = "no ad ready";
+                Request(p);
+                reason = NotReady;
                 return false;
             }
             return true;
@@ -170,7 +177,7 @@ namespace OMX.Core
             {
                 string why = p == null ? "unknown placement" : (p.format != AdFormat.Rewarded ? "not a rewarded placement" : ReasonFor(placementId));
                 _analytics?.Track("ad_unavailable", ("placement", placementId), ("reason", why));
-                onFinished?.Invoke(why == "offline" || why == "no ad ready" ? AdResult.Unavailable : AdResult.Blocked, why);
+                onFinished?.Invoke(why == "offline" || why == NotReady ? AdResult.Unavailable : AdResult.Blocked, why);
                 return;
             }
             string token = $"{placementId}#{++_tokenSeq}";
@@ -185,7 +192,7 @@ namespace OMX.Core
                 _inFlight = false;
                 _timeoutResolve = null;
                 MarkShown(placementId);
-                _lastRewarded = _clock.Now;
+                _lastRewarded = _clock.Now; _rewardedThisSession++;
                 if (result == AdResult.Completed && earned && _consumedTokens.Add(token))
                 {
                     _analytics?.Track("ad_rewarded_complete", ("placement", placementId), ("reward", p.rewardId));
@@ -199,7 +206,7 @@ namespace OMX.Core
                     _analytics?.Track(result == AdResult.Skipped ? "ad_rewarded_skipped" : "ad_rewarded_failed", ("placement", placementId));
                 }
                 onFinished?.Invoke(result, result == AdResult.Completed ? "" : result.ToString());
-                _provider.Load(placementId, AdFormat.Rewarded);
+                Request(p);
             };
             Arm(placementId, () => cb(AdResult.Failed, false, 0));
             _provider.Show(placementId, AdFormat.Rewarded, cb);
@@ -236,7 +243,7 @@ namespace OMX.Core
                     _analytics?.TrackRevenue(placementId, revenueUsd > 0 ? revenueUsd : p.estimatedEcpmUsd / 1000.0);
                 }
                 onFinished?.Invoke(result);
-                _provider.Load(placementId, AdFormat.Interstitial);
+                Request(p);
             };
             Arm(placementId, () => cb(AdResult.Failed, false, 0));
             _provider.Show(placementId, AdFormat.Interstitial, cb);

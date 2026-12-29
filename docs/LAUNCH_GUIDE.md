@@ -15,22 +15,22 @@ Steps for Liam, in order. Items marked 🔧 are already done in the repo; everyt
 2. Verify identity, D-U-N-S, address and phone. This can take a few days.
 3. Set up the **payments profile** (Monetize → payments profile) with the LLC bank account. You need this before you can sell IAP.
 
-## 2. Ads: LevelPlay (ironSource) account
-1. Sign up at platform.ironsrc.com (LevelPlay) as the LLC and add a payout method.
-2. Add the app: Android, "not yet live", package `com.brinksoftware.omnivex`.
-3. Copy the **App Key**, then create ad units: **Rewarded** and **Interstitial**.
-4. Turn on the networks you want (start with LevelPlay's defaults plus AdMob and Unity Ads). AdMob needs its own account and app ID.
-5. Put the App Key and the two ad unit IDs into `Assets/Omnivex/Resources/OmnivexMonetization.json` (`levelPlayAppKeyAndroid`, `rewardedAdUnitAndroid`, `interstitialAdUnitAndroid`). The game reads them at start-up, so no code changes are needed. Until a key is there, phone builds show no ads at all.
-6. Keep **test mode** on until the closed test is done. Register your phone as a test device in LevelPlay.
-7. Upload an `app-ads.txt` with your network lines to `https://omnivex-one.vercel.app/app-ads.txt` (or your developer website), and set the developer website on the Play listing to match.
+## 2. Ads: the same AdMob account as our other games
+**Decide first: AdMob directly (recommended) or LevelPlay.** AdMob directly means one account, one `app-ads.txt` and the same rules for children as Chaos Factory and Bloom Blocks. LevelPlay mixes several networks, and every one of them would have to be on Google's Families list.
+1. In AdMob: Apps → Add app → "not published". Then two ad units: `Omnivex_Rewarded` and `Omnivex_Interstitial`. Content rating PG, sensitive categories blocked.
+2. Ask Claude to add Google's Mobile Ads package for Unity (a download, so it needs your OK) and to connect it behind `IAdProvider`. The age rules, pauses and rewards are already in the game.
+3. The `app-ads.txt` line on https://brinksoftware.netlify.app covers this game too.
+4. Test ads stay in every build. **Real ads need one clear yes from you** and then only go into the Google Play version.
 
-## 3. Consent (GDPR/UK/Swiss)
-- The game has its own consent screen, and no ad SDK starts until the player answers. The answer is passed to LevelPlay (`SetConsent`, `do_not_sell`, child-directed flags).
-- **Not done yet:** Google requires a *Google-certified* consent form (UMP or another certified CMP) to serve AdMob ads to players in the EEA, UK and Switzerland. Until that is added (ask Claude: it's the Google UMP SDK behind the existing `IConsentPlatform`), either leave AdMob off in LevelPlay for those countries, or exclude the EEA/UK/Switzerland from the first release.
+## 3. Age and consent
+- 🔧 The game asks for the birthday after the first games, keeps only the age group and applies the rules in `docs/MONETIZATION.md`. No ad company hears anything before that.
+- **Not done yet: Google's consent form (UMP).** Google requires it for players in the EEA, UK and Switzerland. It comes with the Mobile Ads package and fits behind `IConsentPlatform`. Without it, leave those countries out of the first release.
+- **Not done yet: Google's Play Age Signals library.** Texas requires it now, California from January 1, 2027, and Brazil already. It is a small download (needs your OK) behind `ServicesHub.StoreAge`. The game's side is ready: a younger age from Google Play switches ads off.
+- A legal look at the privacy page before release is money well spent, because children play.
 
 ## 4. Create the app in Play Console
 1. Create app → Omnivex: Evolve & Devour, Game, Free.
-2. Fill in **App content** using `docs/PLAY_STORE_LISTING.md`: privacy policy, ads = yes, target audience 13+, content rating, data safety, government app = no, financial features = none.
+2. Fill in **App content** using `docs/PLAY_STORE_LISTING.md`: privacy policy, ads = yes, target audience (you confirm the age groups), content rating, data safety, government app = no, financial features = none.
 3. Fill in the **Main store listing** with the texts and graphics from the same file.
 4. **Monetize → Products → In-app products**: create each product ID from the listing kit and activate them.
 5. Then set `"realBillingOnAndroid": true` in `Assets/Omnivex/Resources/OmnivexMonetization.json` and rebuild. **Never ship to production with it false**: the test store hands out purchases for free.

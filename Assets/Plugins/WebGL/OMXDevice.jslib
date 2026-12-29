@@ -9,5 +9,9 @@ mergeInto(LibraryManager.library, {
   },
   // the canvas size in CSS pixels: lets the game size its UI and thumbstick by real screen size, not resolution
   OMX_CanvasCssWidth: function () { var c = Module['canvas']; return c ? c.clientWidth : 0; },
-  OMX_CanvasCssHeight: function () { var c = Module['canvas']; return c ? c.clientHeight : 0; }
+  OMX_CanvasCssHeight: function () { var c = Module['canvas']; return c ? c.clientHeight : 0; },
+  // the page's full-screen button: only on the home screen, it would cover something everywhere else
+  OMX_FullscreenButton: function (on) { var b = document.getElementById("fs"); if (b) b.style.visibility = on ? "visible" : "hidden"; },
+  // short buzzes for bites and hits (Android browsers; everywhere else this does nothing)
+  OMX_Vibrate: function (ms) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) {} }
 });

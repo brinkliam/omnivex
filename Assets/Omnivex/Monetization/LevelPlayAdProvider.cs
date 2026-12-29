@@ -24,12 +24,17 @@ namespace OMX.Game.Monetization
         public string Name => "LevelPlay" + (_cfg.adsTestMode ? " (test mode)" : "");
         public bool IsTestMode => _cfg.adsTestMode;
 
-        public void SetConsent(bool personalized, bool childDirected)
+        public void SetPrivacy(ConsentDecision d)
         {
-            LevelPlay.SetConsent(personalized);                                  // GDPR
-            LevelPlay.SetMetaData("do_not_sell", personalized ? "false" : "true"); // US state privacy laws
-            LevelPlay.SetMetaData("is_child_directed", childDirected ? "true" : "false");
-            LevelPlay.SetMetaData("is_deviceid_optout", childDirected ? "true" : "false");
+            bool child = d.Audience.Treatment == AdTreatment.Child, young = child || d.Audience.Treatment == AdTreatment.UnderConsentAge;
+            LevelPlay.SetConsent(d.PersonalizedAds);                                      // GDPR
+            LevelPlay.SetMetaData("do_not_sell", d.PersonalizedAds ? "false" : "true");   // US state privacy laws
+            LevelPlay.SetMetaData("is_child_directed", child ? "true" : "false");
+            LevelPlay.SetMetaData("is_deviceid_optout", young ? "true" : "false");
+            // passed on to AdMob; check these names against its adapter guide when the package goes in
+            LevelPlay.SetMetaData("AdMob_TFCD", child ? "true" : "false");
+            LevelPlay.SetMetaData("AdMob_TFUA", d.Audience.Treatment == AdTreatment.UnderConsentAge ? "true" : "false");
+            LevelPlay.SetMetaData("AdMob_MaxContentRating", "MAX_AD_CONTENT_RATING_" + d.Audience.MaxRating);
         }
 
         public void Initialize(Action<bool> done)
@@ -64,8 +69,9 @@ namespace OMX.Game.Monetization
 
         public void Load(string placementId, AdFormat format)
         {
-            if (format == AdFormat.Rewarded) { if (_rewarded != null && !_rewarded.IsAdReady()) _rewarded.LoadAd(); }
-            else if (_interstitial != null && !_interstitial.IsAdReady()) _interstitial.LoadAd();
+            // menus ask again every half second while they wait: one request at a time is enough
+            if (format == AdFormat.Rewarded) { if (_rewarded != null && !_rewarded.IsAdReady() && Time.realtimeSinceStartup - _askedR > 10) { _askedR = Time.realtimeSinceStartup; _rewarded.LoadAd(); } }
+            else if (_interstitial != null && !_interstitial.IsAdReady() && Time.realtimeSinceStartup - _askedI > 10) { _askedI = Time.realtimeSinceStartup; _interstitial.LoadAd(); }
         }
 
         public void Show(string placementId, AdFormat format, Action<AdResult, bool, double> onClosed)
@@ -85,6 +91,7 @@ namespace OMX.Game.Monetization
         }
 
         AdFormat _showing;
+        float _askedR = -99, _askedI = -99;
 
         static void Retry(Action a)
         {

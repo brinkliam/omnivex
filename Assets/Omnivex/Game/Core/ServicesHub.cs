@@ -52,6 +52,11 @@ namespace OMX.Game
         public readonly IClock Clock = new SystemClock();
         public readonly ConsentGate Consent;
         public readonly MonetizationConfig Monetization;
+        /// <summary>What this player's age allows: ads, statistics, the shop. Unknown until the age question has been answered.</summary>
+        public Audience Audience { get; private set; }
+        /// <summary>What the store says about the player's age. Google Play's signal plugs in here before launch; it can only switch things off.</summary>
+        public AgeBand StoreAge = AgeBand.Unknown;
+        bool _storeOpen;
 
         /// <summary>Set by the OMX.Monetization assembly when the LevelPlay / Unity IAP packages are installed.</summary>
         public static Func<MonetizationConfig, IAdProvider> RealAdsFactory;
@@ -64,7 +69,8 @@ namespace OMX.Game
             LoadOutcome = outcome;
             if (outcome != LoadOutcome.Loaded && outcome != LoadOutcome.Fresh) Debug.LogWarning("[OMX] Save load: " + outcome);
 
-            Analytics = new AnalyticsService(Clock, Save.settings.analyticsConsent, Guid.NewGuid().ToString("N").Substring(0, 12));
+            Audience = Audience.For(Ages.Get(Save.settings, Clock.UtcNow), StoreAge);
+            Analytics = new AnalyticsService(Clock, Audience.AsksConsent && Save.settings.analyticsConsent, Guid.NewGuid().ToString("N").Substring(0, 12));
             Analytics.Platform = Application.platform.ToString();
             Analytics.AddSink(new LocalFileSink(Path.Combine(Application.persistentDataPath, "omnivex_analytics.jsonl")));
 
@@ -89,37 +95,60 @@ namespace OMX.Game
                 Entitlements = new EntitlementStore(cfg.testMode, Analytics);
             }
             Purchases.Unsolicited += r => { if (r != null && Grant(r.productId, PurchaseResult.Success, r)) Analytics.Track("iap_redelivered", ("product", r.productId)); };
-            Purchases.Initialize(ok =>
-            {
-                if (!ok) Debug.LogWarning("[OMX] Store unavailable: " + Purchases.Name);
-                Purchases.Restore(list => { foreach (var r in list) if (!Products.IsConsumable(r.productId)) Entitlements.Accept(r); ApplyGrants(); });
-            });
+            OpenStore();
 
             // Ads: LevelPlay on Android once an app key is configured; until then device builds use the same simulated
             // "TEST AD" presenter as the editor and web, so every ad button can be tested (the bundle build warns loudly).
             MockAds = new MockAdProvider();
             IAdProvider adProvider = MockAds;
             if (android && Monetization.HasLevelPlay && RealAdsFactory != null) adProvider = RealAdsFactory(Monetization);
-            Ads = new AdManager(cfg, adProvider, Clock, Entitlements, Analytics, gate);
+            Ads = new AdManager(cfg, adProvider, Clock, Entitlements, Analytics, gate) { Hooked = () => FirstAds.Open(Save) };
             Debug.Log($"[OMX] Ads: {adProvider.Name}  ·  Store: {Purchases.Name}");
 
-            // Consent gate: no ad SDK init and no analytics until the player has chosen (and UMP/ATT/COPPA agree).
-            // Until then the ad manager reports "ads not initialised", so no ads of any kind are shown.
+            // Age, then consent, then ads: no ad SDK and no statistics before both are known. Until then the ad manager reports
+            // "ads not initialised", so no ads of any kind are shown.
             Consent = new ConsentGate(new StubConsentPlatform());
             Consent.OnResolved += d =>
             {
                 Analytics.SetConsent(d.Analytics);
-                if (!Ads.Initialized) Ads.Initialize(d);
-                else Ads.UpdateConsent(d);
-                Debug.Log($"[OMX] Consent resolved via {Consent.PlatformName}: analytics={d.Analytics} personalizedAds={d.PersonalizedAds} childDirected={d.ChildDirected}");
+                Ads.Initialize(d);
+                Debug.Log($"[OMX] Consent resolved via {Consent.PlatformName}: ads={d.AdsAllowed} ({d.Audience.Treatment}, rated {d.Audience.MaxRating}, {d.Audience.RewardAds} reward ads) statistics={d.Analytics} personalizedAds={d.PersonalizedAds}");
             };
-            if (Save.settings.consentAsked) Consent.Resolve(Save.settings.analyticsConsent, Save.settings.personalizedAds);
+            Settle();
             Analytics.Track("session_start", ("load", outcome.ToString()), ("runs", Save.runs.ToString()));
         }
 
         public void Persist() { try { Store.Save(Save); } catch (Exception ex) { Debug.LogError("[OMX] save failed: " + ex.Message); } }
 
-        /// <summary>The first-launch choice: analytics and ad personalization together. Resolves the consent gate.</summary>
+        /// <summary>Goes on with what is known: nothing without an age; the saved choices where a choice is asked for; the private option for the young.</summary>
+        void Settle()
+        {
+            if (Audience.Band == AgeBand.Unknown || (Audience.AsksConsent && !Save.settings.consentAsked)) return;
+            Consent.Resolve(Audience, Save.settings.analyticsConsent, Save.settings.personalizedAds);
+        }
+
+        /// <summary>The answer to the age question. Only the group is kept.</summary>
+        public void SetAge(AgeBand band)
+        {
+            Ages.Set(Save.settings, band, Clock.UtcNow);
+            Audience = Audience.For(band, StoreAge);
+            if (!Audience.AsksConsent) Analytics.SetConsent(false);
+            Persist(); OpenStore(); Settle();
+        }
+
+        /// <summary>The store starts once the player is known to be old enough for it.</summary>
+        void OpenStore()
+        {
+            if (_storeOpen || !Audience.Shop) return;
+            _storeOpen = true;
+            Purchases.Initialize(ok =>
+            {
+                if (!ok) Debug.LogWarning("[OMX] Store unavailable: " + Purchases.Name);
+                Purchases.Restore(list => { foreach (var r in list) if (!Products.IsConsumable(r.productId)) Entitlements.Accept(r); ApplyGrants(); });
+            });
+        }
+
+        /// <summary>The one-time choice: statistics and ad personalization together. Resolves the consent gate.</summary>
         public void SetConsent(bool yes) => SetConsent(yes, yes);
 
         public void SetConsent(bool analytics, bool personalizedAds)
@@ -128,7 +157,7 @@ namespace OMX.Game
             Save.settings.analyticsConsent = analytics;
             Save.settings.personalizedAds = personalizedAds;
             Persist();
-            Consent.Resolve(analytics, personalizedAds);
+            Settle();
         }
 
         /// <summary>Settings toggles change one half of the choice and re-resolve.</summary>

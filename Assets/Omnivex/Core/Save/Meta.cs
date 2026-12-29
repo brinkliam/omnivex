@@ -14,13 +14,14 @@ namespace OMX.Core
         public bool haptics = true, shake = true, reducedFlashing;
         public bool consentAsked, analyticsConsent;
         public bool personalizedAds;     // only meaningful once consentAsked is true
+        public int ageBand, ageDay;      // the age group (AgeBand) and the day it was asked; the birthday itself is never stored
     }
 
     /// <summary>Everything that persists between runs. Versioned; see SaveStore for migration and recovery.</summary>
     [Serializable]
     public class SaveData
     {
-        public const int CurrentVersion = 2;
+        public const int CurrentVersion = 3;
         public int version = CurrentVersion;
         public long essence;
         public List<KeyLevel> lab = new List<KeyLevel>();
@@ -48,6 +49,16 @@ namespace OMX.Core
         public List<string> achievements = new List<string>();
         public string lastSeenUtc = "";
         public bool supporter, starterOffered, starterGranted;
+        // v3: player level, eggs, hats and the album (see Collection.cs)
+        public int xp, level = 1, eggs, eggsOpened, eggsSinceHat;
+        public List<string> hats = new List<string>();
+        public string hat = "";
+        public List<KeyValue> eaten = new List<KeyValue>();   // the album: how many of each kind
+        public List<string> hints = new List<string>();       // one-time tips already shown
+        public double bestSize;                               // metres
+        public int bestChain, hunts;
+        public int eggDay;                                    // the day a bonus egg was last taken
+        public float playSeconds;                             // time in runs, all together
 
         public int LabLevel(string key) { foreach (var k in lab) if (k.key == key) return k.level; return 0; }
         public void SetLab(string key, int level)
@@ -71,25 +82,25 @@ namespace OMX.Core
     {
         public static readonly List<LabUpgrade> All = new List<LabUpgrade>
         {
-            new LabUpgrade { Id = "cytoplasm", Name = "Dense Cytoplasm", Blurb = "+12 max health per level", MaxLevel = 5, BaseCost = 30 },
-            new LabUpgrade { Id = "hunger", Name = "Hungry Genome", Blurb = "+6% biomass from everything", MaxLevel = 5, BaseCost = 40 },
-            new LabUpgrade { Id = "nucleus", Name = "Hardened Nucleus", Blurb = "Take 4% less damage per level", MaxLevel = 5, BaseCost = 35 },
-            new LabUpgrade { Id = "helix", Name = "Lucky Helix", Blurb = "+1 free mutation reroll each run", MaxLevel = 3, BaseCost = 60, Growth = 1.9f },
-            new LabUpgrade { Id = "memory", Name = "Ancestral Memory", Blurb = "Rare and legendary mutations appear more often", MaxLevel = 4, BaseCost = 70, Growth = 1.7f },
-            new LabUpgrade { Id = "primer", Name = "Primed Egg", Blurb = "Hatch with your first mutation already chosen", MaxLevel = 1, BaseCost = 120 },
-            new LabUpgrade { Id = "flagella", Name = "Strong Flagella", Blurb = "+0.35 base speed per level", MaxLevel = 3, BaseCost = 45 },
-            // ring 2: unlocks after Harrowgate
-            new LabUpgrade { Id = "carapace", Name = "Titan Carapace", Blurb = "+20 max health per level", MaxLevel = 5, BaseCost = 260, Ring = 2 },
-            new LabUpgrade { Id = "maw", Name = "Gaping Maw", Blurb = "+8% bite reach per level", MaxLevel = 5, BaseCost = 240, Ring = 2 },
-            new LabUpgrade { Id = "brood", Name = "Brood Chamber", Blurb = "Your brood gathers Essence while you're away", MaxLevel = 5, BaseCost = 300, Growth = 1.8f, Ring = 2 },
+            new LabUpgrade { Id = "cytoplasm", Name = "Tough Belly", Blurb = "+12 health per level", MaxLevel = 5, BaseCost = 30 },
+            new LabUpgrade { Id = "hunger", Name = "Big Appetite", Blurb = "Grow 6% faster per level", MaxLevel = 5, BaseCost = 40 },
+            new LabUpgrade { Id = "nucleus", Name = "Thick Skin", Blurb = "Take 4% less damage per level", MaxLevel = 5, BaseCost = 35 },
+            new LabUpgrade { Id = "helix", Name = "Lucky Dice", Blurb = "One more free card roll per run", MaxLevel = 3, BaseCost = 60, Growth = 1.9f },
+            new LabUpgrade { Id = "memory", Name = "Rare Genes", Blurb = "Rare and legendary cards show up more often", MaxLevel = 4, BaseCost = 70, Growth = 1.7f },
+            new LabUpgrade { Id = "primer", Name = "Head Start", Blurb = "Hatch with your first power already grown", MaxLevel = 1, BaseCost = 120 },
+            new LabUpgrade { Id = "flagella", Name = "Fast Fins", Blurb = "A bit faster per level", MaxLevel = 3, BaseCost = 45 },
+            // ring 2: opens after the town
+            new LabUpgrade { Id = "carapace", Name = "Titan Shell", Blurb = "+20 health per level", MaxLevel = 5, BaseCost = 260, Ring = 2 },
+            new LabUpgrade { Id = "maw", Name = "Wide Mouth", Blurb = "+8% bite range per level", MaxLevel = 5, BaseCost = 240, Ring = 2 },
+            new LabUpgrade { Id = "brood", Name = "Brood Nest", Blurb = "Babies gather Essence while you are away", MaxLevel = 5, BaseCost = 300, Growth = 1.8f, Ring = 2 },
             new LabUpgrade { Id = "relic", Name = "Essence Glands", Blurb = "+5% Essence from every run", MaxLevel = 5, BaseCost = 400, Growth = 1.65f, Ring = 2 },
-            // ring 3: unlocks after Kessler Metropolis
-            new LabUpgrade { Id = "metabolism", Name = "Furnace Metabolism", Blurb = "Regenerate 0.4 health per second per level", MaxLevel = 4, BaseCost = 900, Growth = 1.6f, Ring = 3 },
-            new LabUpgrade { Id = "apex", Name = "Apex Musculature", Blurb = "+5% damage per level", MaxLevel = 5, BaseCost = 1000, Growth = 1.5f, Ring = 3 },
-            new LabUpgrade { Id = "brood_cap", Name = "Deep Burrow", Blurb = "Brood can gather for 2 more hours", MaxLevel = 3, BaseCost = 1200, Growth = 1.8f, Ring = 3 },
-            // ring 4: unlocks after Planet Devourer
-            new LabUpgrade { Id = "singularity", Name = "Singularity Core", Blurb = "+4% biomass and +15 max health per level", MaxLevel = 5, BaseCost = 2600, Growth = 1.45f, Ring = 4 },
-            new LabUpgrade { Id = "insight_lab", Name = "Genetic Foresight", Blurb = "Rare and legendary mutations appear more often", MaxLevel = 3, BaseCost = 3000, Growth = 1.7f, Ring = 4 },
+            // ring 3: opens after the city
+            new LabUpgrade { Id = "metabolism", Name = "Quick Healing", Blurb = "Heal 0.4 health per second per level", MaxLevel = 4, BaseCost = 900, Growth = 1.6f, Ring = 3 },
+            new LabUpgrade { Id = "apex", Name = "Strong Jaws", Blurb = "+5% damage per level", MaxLevel = 5, BaseCost = 1000, Growth = 1.5f, Ring = 3 },
+            new LabUpgrade { Id = "brood_cap", Name = "Deep Nest", Blurb = "Your brood can gather 2 hours longer", MaxLevel = 3, BaseCost = 1200, Growth = 1.8f, Ring = 3 },
+            // ring 4: opens after the planet
+            new LabUpgrade { Id = "singularity", Name = "Star Core", Blurb = "Grow 4% faster and +15 health per level", MaxLevel = 5, BaseCost = 2600, Growth = 1.45f, Ring = 4 },
+            new LabUpgrade { Id = "insight_lab", Name = "Sharp Genes", Blurb = "Even more rare and legendary cards", MaxLevel = 3, BaseCost = 3000, Growth = 1.7f, Ring = 4 },
         };
 
         public static LabUpgrade Get(string id) { foreach (var u in All) if (u.Id == id) return u; return null; }
@@ -145,11 +156,18 @@ namespace OMX.Core
         public static int DailyGift(int streak) => 20 + 5 * Math.Min(streak, 6);
     }
 
+    /// <summary>How a skin's body is painted. Numbers match OmxSkin in OMX_Life.shader.</summary>
+    public enum SkinPattern { Plain = 0, Stripes = 1, Spots = 2, Cracks = 3, Galaxy = 4, Metal = 5, Holo = 6, Rings = 7, Stars = 8, Scales = 9, Circuit = 10 }
+
     public sealed class SkinDef
     {
         public string Id, Name, Unlock, Product;
         public int Shards;
-        public uint Body, Glow, Accent;     // 0xRRGGBB
+        public uint Body, Glow, Accent;     // 0xRRGGBB: deep tone, light it gives off, contrast
+        /// <summary>Paint for the body, for horns, fins and claws, and for the pattern on top.</summary>
+        public uint Main, Trim, Mark;
+        public SkinPattern Pattern;
+        public float MarkScale = 1f, MarkGlow;
     }
 
     /// <summary>Cosmetic skins. Never stat-bearing.</summary>
@@ -157,23 +175,40 @@ namespace OMX.Core
     {
         public static readonly List<SkinDef> All = new List<SkinDef>
         {
-            new SkinDef { Id = "abyssal", Name = "Abyssal Bloom", Unlock = "Starting form", Body = 0x1F6F78, Glow = 0x3CF2D8, Accent = 0xFF4F9A },
-            new SkinDef { Id = "ember", Name = "Ember Maw", Unlock = "Defeat the Hollow Matriarch", Body = 0x6B1F1A, Glow = 0xFF8A2A, Accent = 0xFFE15A },
-            new SkinDef { Id = "crystal", Name = "Crystal Devourer", Unlock = "8 skin shards or purchase", Shards = 8, Product = Products.SkinCrystalDevourer, Body = 0x2A3F7A, Glow = 0x9FE8FF, Accent = 0xE8B8FF },
-            new SkinDef { Id = "void", Name = "Void Leviathan", Unlock = "12 skin shards or purchase", Shards = 12, Product = Products.SkinVoidLeviathan, Body = 0x140F24, Glow = 0xA05CFF, Accent = 0x4CFFB0 },
-            new SkinDef { Id = "nuclear", Name = "Nuclear Titan", Unlock = "Purchase", Product = Products.SkinNuclearTitan, Body = 0x2B3A12, Glow = 0xB8FF3A, Accent = 0xFFD23A },
-            new SkinDef { Id = "maw", Name = "The Endless Maw", Unlock = "Achievement: devour 250,000", Body = 0x3A0A14, Glow = 0xFF2A4A, Accent = 0xFFD0D8 },
-            new SkinDef { Id = "rubble", Name = "Rubble Golem", Unlock = "Achievement: topple 10,000 buildings", Body = 0x4A4438, Glow = 0xFFB060, Accent = 0xC8C0B0 },
-            new SkinDef { Id = "crown", Name = "Crowned Apex", Unlock = "Achievement: defeat 200 bosses", Body = 0x2A1A40, Glow = 0xFFD84A, Accent = 0xFFFFFF },
-            new SkinDef { Id = "dawn", Name = "Dawnfeeder", Unlock = "Achievement: 30-day Daily Seed streak", Body = 0x6A3A1A, Glow = 0xFFC86A, Accent = 0xFF7AA8 },
-            new SkinDef { Id = "eldritch", Name = "Eldritch Bloom", Unlock = "Achievement: reach Ascension 20", Body = 0x0A0A14, Glow = 0x7AFFEA, Accent = 0xFF3AE0 },
-            new SkinDef { Id = "neon", Name = "Neon Kaiju", Unlock = "Achievement: clear Kessler Metropolis", Body = 0x1A1030, Glow = 0xFF3AF0, Accent = 0x3AF0FF },
-            new SkinDef { Id = "tectonic", Name = "Tectonic Horror", Unlock = "Achievement: clear Planet Devourer", Body = 0x3A1A0A, Glow = 0xFF6A1A, Accent = 0x5A5A5A },
-            new SkinDef { Id = "starborn", Name = "Starborn", Unlock = "Achievement: clear The Hungering Dark", Body = 0x101840, Glow = 0xFFFFFF, Accent = 0x8AB8FF },
-            new SkinDef { Id = "ghost", Name = "Gutter Ghost", Unlock = "Achievement: clear Harrowgate unnoticed", Body = 0x2A3438, Glow = 0xC8F0FF, Accent = 0x6A8A90 },
-            new SkinDef { Id = "lab", Name = "Lab Specimen", Unlock = "Achievement: 50 Genome Lab ranks", Body = 0x1A3A2A, Glow = 0x8AFF6A, Accent = 0xF0F0F0 },
-            new SkinDef { Id = "regal", Name = "Regal Leviathan", Unlock = "Supporter Pack", Product = Products.SupporterPack, Body = 0x2A0A3A, Glow = 0xE0A0FF, Accent = 0xFFD84A },
-            new SkinDef { Id = "hatchling", Name = "Golden Hatchling", Unlock = "Starter Pack", Product = Products.StarterPack, Body = 0x5A4A1A, Glow = 0xFFE07A, Accent = 0xFFFFFF },
+            new SkinDef { Id = "abyssal", Name = "Deep Sea Classic", Unlock = "Yours from the start", Body = 0x1F6F78, Glow = 0x3CF2D8, Accent = 0xFF4F9A,
+                Main = 0x1FE0C4, Trim = 0xFF7A3C, Mark = 0x0FB3B8, Pattern = SkinPattern.Spots },
+            new SkinDef { Id = "ember", Name = "Ember Maw", Unlock = "Eat The Jelly Queen", Body = 0x6B1F1A, Glow = 0xFF8A2A, Accent = 0xFFE15A,
+                Main = 0xF2481E, Trim = 0xFFC93A, Mark = 0xFFD75A, Pattern = SkinPattern.Cracks, MarkGlow = 1.2f },
+            new SkinDef { Id = "crystal", Name = "Crystal Devourer", Unlock = "8 skin shards, or buy it", Shards = 8, Product = Products.SkinCrystalDevourer, Body = 0x2A3F7A, Glow = 0x9FE8FF, Accent = 0xE8B8FF,
+                Main = 0x8FE4FF, Trim = 0xD9A8FF, Mark = 0xFFFFFF, Pattern = SkinPattern.Holo },
+            new SkinDef { Id = "void", Name = "Void Leviathan", Unlock = "12 skin shards, or buy it", Shards = 12, Product = Products.SkinVoidLeviathan, Body = 0x140F24, Glow = 0xA05CFF, Accent = 0x4CFFB0,
+                Main = 0x3A1E9A, Trim = 0x4CFFB0, Mark = 0xB04CFF, Pattern = SkinPattern.Galaxy, MarkGlow = 0.6f },
+            new SkinDef { Id = "nuclear", Name = "Nuclear Titan", Unlock = "Buy it to support the game", Product = Products.SkinNuclearTitan, Body = 0x2B3A12, Glow = 0xB8FF3A, Accent = 0xFFD23A,
+                Main = 0xC6F22E, Trim = 0x3A4048, Mark = 0x2E3A14, Pattern = SkinPattern.Stripes },
+            new SkinDef { Id = "maw", Name = "The Endless Maw", Unlock = "Feat: eat 250,000 things", Body = 0x3A0A14, Glow = 0xFF2A4A, Accent = 0xFFD0D8,
+                Main = 0xE8283F, Trim = 0xFFE3C8, Mark = 0x8A0F26, Pattern = SkinPattern.Stripes, MarkScale = 1.3f },
+            new SkinDef { Id = "rubble", Name = "Rubble Golem", Unlock = "Feat: flatten 10,000 buildings", Body = 0x4A4438, Glow = 0xFFB060, Accent = 0xC8C0B0,
+                Main = 0xB8A484, Trim = 0xFF9A3A, Mark = 0xFFB040, Pattern = SkinPattern.Cracks, MarkScale = 0.8f, MarkGlow = 0.8f },
+            new SkinDef { Id = "crown", Name = "Crowned Apex", Unlock = "Feat: beat 200 bosses", Body = 0x2A1A40, Glow = 0xFFD84A, Accent = 0xFFFFFF,
+                Main = 0x6E3AE0, Trim = 0xFFC92E, Mark = 0xFFE27A, Pattern = SkinPattern.Stars, MarkGlow = 0.5f },
+            new SkinDef { Id = "dawn", Name = "Dawnfeeder", Unlock = "Feat: 30 daily runs in a row", Body = 0x6A3A1A, Glow = 0xFFC86A, Accent = 0xFF7AA8,
+                Main = 0xFFB03A, Trim = 0xFF5F9A, Mark = 0xFF7A8A, Pattern = SkinPattern.Rings },
+            new SkinDef { Id = "eldritch", Name = "Deep Dark", Unlock = "Feat: reach Ascension 20", Body = 0x0A0A14, Glow = 0x7AFFEA, Accent = 0xFF3AE0,
+                Main = 0x2A2A5A, Trim = 0xFF3AE0, Mark = 0x7AFFEA, Pattern = SkinPattern.Spots, MarkScale = 1.4f, MarkGlow = 1.2f },
+            new SkinDef { Id = "neon", Name = "Neon Kaiju", Unlock = "Feat: eat Mega City", Body = 0x1A1030, Glow = 0xFF3AF0, Accent = 0x3AF0FF,
+                Main = 0xFF2EC0, Trim = 0x3AF0FF, Mark = 0x3AF0FF, Pattern = SkinPattern.Circuit, MarkGlow = 1.4f },
+            new SkinDef { Id = "tectonic", Name = "Magma Rock", Unlock = "Feat: eat The Planet", Body = 0x3A1A0A, Glow = 0xFF6A1A, Accent = 0x5A5A5A,
+                Main = 0x6E5548, Trim = 0xFF6A1A, Mark = 0xFF8A1A, Pattern = SkinPattern.Cracks, MarkScale = 1.2f, MarkGlow = 1.4f },
+            new SkinDef { Id = "starborn", Name = "Starborn", Unlock = "Feat: eat Outer Space", Body = 0x101840, Glow = 0xFFFFFF, Accent = 0x8AB8FF,
+                Main = 0x2C4FD8, Trim = 0xE4F0FF, Mark = 0xFFFFFF, Pattern = SkinPattern.Stars, MarkScale = 1.3f, MarkGlow = 1.2f },
+            new SkinDef { Id = "ghost", Name = "Gutter Ghost", Unlock = "Feat: eat The Town with less than 3 stars", Body = 0x2A3438, Glow = 0xC8F0FF, Accent = 0x6A8A90,
+                Main = 0xE6F8FF, Trim = 0x8AC4DC, Mark = 0xB4E2F6, Pattern = SkinPattern.Rings, MarkScale = 0.6f, MarkGlow = 0.2f },
+            new SkinDef { Id = "lab", Name = "Lab Specimen", Unlock = "Feat: buy 50 lab upgrades", Body = 0x1A3A2A, Glow = 0x8AFF6A, Accent = 0xF0F0F0,
+                Main = 0x7CE86A, Trim = 0xF6F8FA, Mark = 0x3FAE4A, Pattern = SkinPattern.Spots, MarkScale = 0.8f },
+            new SkinDef { Id = "regal", Name = "Regal Leviathan", Unlock = "Supporter Pack", Product = Products.SupporterPack, Body = 0x2A0A3A, Glow = 0xE0A0FF, Accent = 0xFFD84A,
+                Main = 0xA23AE0, Trim = 0xFFD23A, Mark = 0x6A1AB0, Pattern = SkinPattern.Scales },
+            new SkinDef { Id = "hatchling", Name = "Golden Hatchling", Unlock = "Starter Pack", Product = Products.StarterPack, Body = 0x5A4A1A, Glow = 0xFFE07A, Accent = 0xFFFFFF,
+                Main = 0xFFC21F, Trim = 0xFFFFFF, Mark = 0xFFF0A0, Pattern = SkinPattern.Metal },
         };
         public static SkinDef Get(string id) { foreach (var s in All) if (s.Id == id) return s; return All[0]; }
     }

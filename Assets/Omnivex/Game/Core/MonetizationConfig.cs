@@ -36,7 +36,7 @@ namespace OMX.Game
     {
         public string Name => "None (no ad keys configured)";
         public bool IsTestMode => false;
-        public void SetConsent(bool personalized, bool childDirected) { }
+        public void SetPrivacy(ConsentDecision d) { }
         public void Initialize(Action<bool> done) => done?.Invoke(true);
         public bool IsReady(string placementId, AdFormat format) => false;
         public void Load(string placementId, AdFormat format) { }

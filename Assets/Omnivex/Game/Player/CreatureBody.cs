@@ -5,408 +5,412 @@ using UnityEngine;
 namespace OMX.Game
 {
     /// <summary>
-    /// The player's visible body. Rebuilt from the genome every time it mutates: each mutation grows real parts
-    /// (tentacles, plates, spines, siphons, a lure, eyes, a volt organ, acid sacs, cilia, a gravity halo, a crown).
-    /// Animated procedurally: squash and stretch, swallow bulge, chained tentacles, idle breathing.
+    /// The player's visible body: a sculpted form that changes with its size (hatchling, tadpole, brute, kaiju, mountain
+    /// back, star manta), wearing one real part for every mutation it has taken. Everything is alive: eyes follow the next
+    /// meal and blink, the jaw opens for food and snaps shut on it, the tail and legs move at the pace it travels.
+    /// Body units: 1 = the creature's diameter, +z forward, the ground is at y = -0.425.
     /// </summary>
     public sealed class CreatureBody : MonoBehaviour
     {
-        sealed class Chain
+        // ---------------------------------------------------------------- the six forms
+
+        struct Form { public Vector3 Eye, Look; public float EyeR; public Vector2 Hinge; public float Tail, Legs, Flap, Shoulder; }
+        static readonly Form[] Forms =
         {
-            public Transform Anchor; public Transform[] Segs; public float SegLen, Phase, Amp;
+            new Form { Eye = new Vector3(0.165f, 0.225f, 0.235f), EyeR = 0.135f, Look = new Vector3(0.10f, 0.62f, 1), Hinge = new Vector2(-0.10f, 0.02f), Tail = 0.20f, Legs = 0, Flap = 0.09f },
+            new Form { Eye = new Vector3(0.185f, 0.225f, 0.300f), EyeR = 0.125f, Look = new Vector3(0.14f, 0.62f, 1), Hinge = new Vector2(-0.08f, 0.05f), Tail = 0.19f, Legs = 0.16f, Flap = 0.05f },
+            new Form { Eye = new Vector3(0.175f, 0.265f, 0.330f), EyeR = 0.108f, Look = new Vector3(0.14f, 0.62f, 1), Hinge = new Vector2(-0.06f, 0.10f), Tail = 0.18f, Legs = 0.19f, Flap = 0 },
+            new Form { Eye = new Vector3(0.150f, 0.335f, 0.390f), EyeR = 0.088f, Look = new Vector3(0.16f, 0.60f, 1), Hinge = new Vector2(0.02f, 0.16f), Tail = 0.20f, Legs = 0.20f, Flap = 0.05f },
+            new Form { Eye = new Vector3(0.170f, 0.235f, 0.430f), EyeR = 0.092f, Look = new Vector3(0.16f, 0.60f, 1), Hinge = new Vector2(-0.04f, 0.16f), Tail = 0.12f, Legs = 0.17f, Flap = 0 },
+            new Form { Eye = new Vector3(0.165f, 0.200f, 0.420f), EyeR = 0.100f, Look = new Vector3(0.14f, 0.60f, 1), Hinge = new Vector2(-0.06f, 0.14f), Tail = 0.17f, Legs = 0, Flap = 0.16f },
+        };
+        /// <summary>Which body a size tier wears: a new one every three tiers, and always a new one in a new kind of world.</summary>
+        public static int FormFor(int tier) => Mathf.Clamp(tier / 3, 0, 5);
+        const float GroundY = -0.425f;
+
+        // ---------------------------------------------------------------- mutation parts
+
+        enum Fit { Skin, Jaw, Rail, Foot, Skirt, Crown, Disc }
+        sealed class Organ
+        {
+            public LifePart P; public Transform T; public string Kind; public Fit Fit; public Vector3 From, Dir; public float Size, Sink, Roll, Born, Phase; public bool Flip, Hidden; public int Index;
+            public Vector3 Pos; public Quaternion Rot;
         }
 
-        Transform _core, _nucleus, _mouthRing, _parts, _halo;
-        Material _skin, _accent, _glowMat, _haloMat;
-        readonly List<Chain> _chains = new List<Chain>();
-        readonly List<(Transform t, Vector3 baseScale, float born)> _grow = new List<(Transform, Vector3, float)>();
-        readonly Dictionary<string, List<Transform>> _byPart = new Dictionary<string, List<Transform>>();
-        Mesh _sphere, _cone, _fin, _box;
-        Material _alloy;
-        Material AlloyMat()
-        {
-            if (_alloy != null) return _alloy;
-            _alloy = Mats.Bio("organ_alloy", Palette.Hdr(Palette.Of(Dna.Alloy), 0.8f), 0.8f, Palette.Hdr(Palette.Of(Dna.Alloy), 2f), 0.3f, 0, 0.9f, 2f, 7f);
-            _alloy.SetColor("_BaseColor", Palette.Hex(0x6A6E7A));
-            return _alloy;
-        }
-        SkinDef _skinDef;
-        float _bulge, _hitBristle, _molt, _t, _charge;
+        Transform _pivot, _jawT;
+        LifePart _body, _eyeL, _eyeR, _lidL, _lidR, _hat;
+        readonly List<Organ> _organs = new List<Organ>();
+        readonly Dictionary<string, int> _haveLevels = new Dictionary<string, int>();
+        Material _mat, _ringMat; SkinDef _skinDef; Color _a, _b;
+        int _form = -1; string _hatId;
+
+        // ---------------------------------------------------------------- state fed by the player
+
         public Vector3 Velocity;
         public float Speed01;
+        /// <summary>Metres per second and the drawn diameter: the feet use them to match the ground.</summary>
+        public float GroundSpeed, Diameter = 1;
         public float ChargeVolt { set => _charge = value; }
+        /// <summary>What the eyes follow (nearest meal or danger), if anything.</summary>
+        public Vector3? LookAt;
+        /// <summary>0..1: food is within reach, open wide.</summary>
+        public float Appetite;
+        /// <summary>0..1: a bigger hunter is close (wide worried eyes) and how hurt it is.</summary>
+        public float Fear, Weak;
+        /// <summary>0..1 golden glow while a feast is on.</summary>
+        public float Feast;
+        public bool Dashing, Dead;
+        public int FormIndex => Mathf.Max(0, _form);
+        public Color Paint => _a; public Color Trim => _b;
+        public Color GlowColor => Palette.Hex(_skinDef.Glow);
+
+        float _t, _phase, _step, _charge, _jaw, _jawV, _chomp, _squash, _squashV, _flash, _molt, _blink = 2, _blinkT = 1, _joy, _dead;
+        Vector2 _gaze; float _turn, _lastYaw;
 
         public void Init(SkinDef skin)
         {
-            _sphere = MeshKit.Blob(24, 16, Color.white, new Color(0.5f, 0.55f, 0.6f));
-            _cone = MeshKit.Cone(8, new Color(0.75f, 0.75f, 0.8f), Color.white);
-            _fin = MeshKit.Cone(5, new Color(0.7f, 0.7f, 0.7f), Color.white, 0.1f);
-            _box = MeshKit.Box(Color.white, new Color(0.6f, 0.6f, 0.65f));
-            _parts = new GameObject("Mutations").transform; _parts.SetParent(transform, false);
+            _mat = Mats.Hero();
+            _pivot = new GameObject("Pivot").transform; _pivot.SetParent(transform, false);
+            _body = new LifePart(_pivot, "hero0", Color.white, Color.white, _mat);
+            _jawT = new GameObject("Jaw").transform; _jawT.SetParent(_pivot, false);
+            _eyeR = new LifePart(_pivot, "hero_eye", Color.white, Color.white, _mat, false); _eyeL = new LifePart(_pivot, "hero_eye", Color.white, Color.white, _mat, false);
+            _lidR = new LifePart(_pivot, "hero_lid", Color.white, Color.white, _mat, false); _lidL = new LifePart(_pivot, "hero_lid", Color.white, Color.white, _mat, false);
             ApplySkin(skin);
+            SetForm(0);
         }
+
+        // ---------------------------------------------------------------- skins and hats
 
         public void ApplySkin(SkinDef skin)
         {
             _skinDef = skin;
-            var body = Palette.Hex(skin.Body); var glow = Palette.Hex(skin.Glow); var acc = Palette.Hex(skin.Accent);
-            _skin ??= Mats.BioUnique("player_skin", glow, 1f, glow, 0.6f, 0.05f);
-            _skin.SetColor("_BaseColor", Color.Lerp(body, glow, 0.25f));
-            _skin.SetColor("_EmissionColor", Palette.Hdr(body, 0.35f));
-            _skin.SetColor("_RimColor", Palette.Hdr(glow, 1.0f)); _skin.SetFloat("_Rim", 0.55f);
-            _skin.SetColor("_GlowColor", Palette.Hdr(glow, 2.2f)); _skin.SetFloat("_VeinAmount", 0.5f); _skin.SetFloat("_VeinScale", 3.2f);
-            _skin.SetFloat("_Gloss", 0.7f); _skin.SetFloat("_Pulse", 3f);
-            _accent ??= Mats.BioUnique("player_accent", acc, 1f, acc, 0.5f, 0.02f);
-            _accent.SetColor("_BaseColor", acc); _accent.SetColor("_RimColor", Palette.Hdr(acc, 1.2f)); _accent.SetColor("_GlowColor", Palette.Hdr(acc, 2.5f));
-            _glowMat ??= Mats.BioUnique("player_glow", glow, 0.5f, glow, 0, 0.08f);
-            _glowMat.SetColor("_BaseColor", Color.black); _glowMat.SetColor("_EmissionColor", Palette.Hdr(glow, 2.0f));
-            _haloMat ??= Mats.Aura(Palette.Hdr(glow, 0.35f));
-            _haloMat.SetColor("_Color", Palette.Hdr(glow, 0.35f));
-
-            if (_core == null)
-            {
-                _core = Make("Core", transform, _sphere, _skin, Vector3.zero, Vector3.zero, Vector3.one);
-                _nucleus = Make("Nucleus", _core, _sphere, _glowMat, new Vector3(0, 0.08f, -0.05f), Vector3.zero, Vector3.one * 0.38f);
-                _halo = Make("Halo", transform, _sphere, _haloMat, Vector3.zero, Vector3.zero, Vector3.one * 1.06f, false);
-                _mouthRing = new GameObject("Mouth").transform; _mouthRing.SetParent(_core, false);
-                _mouthRing.localPosition = new Vector3(0, 0, 0.42f);
-                for (int i = 0; i < 8; i++)
-                {
-                    float a = i / 8f * Mathf.PI * 2;
-                    Make("tooth", _mouthRing, _cone, _accent, new Vector3(Mathf.Cos(a) * 0.17f, Mathf.Sin(a) * 0.13f, 0), new Vector3(0, 0, 0) + Quaternion.LookRotation(new Vector3(-Mathf.Cos(a) * 0.6f, -Mathf.Sin(a) * 0.6f, 1)).eulerAngles, new Vector3(0.07f, 0.07f, 0.16f));
-                }
-                Make("eye", _core, _sphere, _glowMat, new Vector3(0.16f, 0.28f, 0.3f), Vector3.zero, Vector3.one * 0.11f);
-                Make("eye", _core, _sphere, _glowMat, new Vector3(-0.16f, 0.28f, 0.3f), Vector3.zero, Vector3.one * 0.11f);
-            }
+            _a = Palette.Hex(skin.Main); _b = Palette.Hex(skin.Trim);
+            _mat.SetVector("_Skin", new Vector4((int)skin.Pattern, skin.MarkScale, skin.MarkGlow, 1)); _mat.SetColor("_SkinCol", Palette.Hex(skin.Mark));
+            CritterFactory.Spawn1 = _a; CritterFactory.Spawn2 = _b;
+            foreach (var p in All()) { p.A = _a; p.B = _b; p.Push(); }
         }
 
-        Transform Make(string name, Transform parent, Mesh mesh, Material mat, Vector3 pos, Vector3 euler, Vector3 scale, bool shadows = true)
+        IEnumerable<LifePart> All()
         {
-            var go = new GameObject(name);
-            go.transform.SetParent(parent, false);
-            go.transform.localPosition = pos; go.transform.localEulerAngles = euler; go.transform.localScale = scale;
-            go.AddComponent<MeshFilter>().sharedMesh = mesh;
-            var mr = go.AddComponent<MeshRenderer>(); mr.sharedMaterial = mat;
-            mr.shadowCastingMode = shadows ? UnityEngine.Rendering.ShadowCastingMode.On : UnityEngine.Rendering.ShadowCastingMode.Off;
-            return go.transform;
+            if (_body == null) yield break;
+            yield return _body; yield return _eyeL; yield return _eyeR; yield return _lidL; yield return _lidR;
+            if (_hat != null) yield return _hat;
+            foreach (var o in _organs) if (o.P != null) yield return o.P;
         }
 
-        Transform Grow(string part, Transform t)
+        /// <param name="id">a hat model ("hat_party") or null for none</param>
+        public void SetHat(string id)
         {
-            _grow.Add((t, t.localScale, _t));
-            t.localScale = Vector3.zero;
-            if (!_byPart.TryGetValue(part, out var l)) _byPart[part] = l = new List<Transform>();
-            l.Add(t);
-            return t;
+            _hatId = id;
+            if (string.IsNullOrEmpty(id) || !ModelPack.Has(id)) { if (_hat != null) _hat.T.gameObject.SetActive(false); return; }
+            _hat ??= new LifePart(_pivot, id, Palette.Hex(0xFF4F7B), Palette.Hex(0xFFE04A));
+            _hat.T.gameObject.SetActive(true); _hat.SetModel(id); _hat.Push(); SeatHat();
         }
 
-        int Count(string part) => _byPart.TryGetValue(part, out var l) ? l.Count : 0;
+        void SeatHat()
+        {
+            if (_hat == null || !_hat.T.gameObject.activeSelf) return;
+            var f = Forms[_form]; bool crowned = _haveLevels.ContainsKey("crown");
+            ModelPack.Surface(_body.Model, new Vector3(0, 0, f.Eye.z - f.EyeR * 1.1f), Vector3.up, out var p, out var n);
+            float size = f.EyeR * 3.1f + 0.05f;
+            _hat.T.localPosition = new Vector3(0, p.y - 0.035f + (crowned ? 0.1f : 0), p.z); _hat.T.localScale = Vector3.one * size;
+            _hat.T.localRotation = Quaternion.Euler(-6, 0, 7) * Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(Vector3.up, new Vector3(0, n.y, n.z).normalized), 0.4f);
+        }
+
+        // ---------------------------------------------------------------- forms
+
+        /// <summary>Changes the whole body. Every part moves to its place on the new one.</summary>
+        public void SetForm(int f)
+        {
+            if (f == _form) return;
+            bool first = _form < 0; _form = f;
+            var F = Forms[f];
+            _body.SetModel("hero" + f);
+            _jawT.localPosition = new Vector3(0, F.Hinge.x, F.Hinge.y);
+            _eyeR.T.localPosition = _lidR.T.localPosition = F.Eye; _eyeL.T.localPosition = _lidL.T.localPosition = new Vector3(-F.Eye.x, F.Eye.y, F.Eye.z);
+            foreach (var e in new[] { _eyeL, _eyeR, _lidL, _lidR }) e.T.localScale = Vector3.one * F.EyeR;
+            foreach (var o in _organs) Seat(o);
+            SeatHat();
+            if (!first) { _molt = 1; _flash = 1; _squashV -= 9; }
+        }
+
+        // ---------------------------------------------------------------- growing parts
 
         /// <summary>Adds parts for any mutation levels not yet represented. Existing parts stay, so growth is cumulative.</summary>
         public void Sync(Genome g, bool animate)
         {
+            SetForm(FormFor(g.Tier));
             foreach (var kv in g.Levels)
             {
                 var def = MutationCatalog.Get(kv.Key);
-                int want = kv.Value;
                 int have = _haveLevels.TryGetValue(kv.Key, out var h) ? h : 0;
-                for (int lvl = have + 1; lvl <= want; lvl++) AddPart(def.Part, lvl);
-                _haveLevels[kv.Key] = want;
+                if (kv.Value > have) Wear(def.Part);
+                for (int lvl = have + 1; lvl <= kv.Value; lvl++) Grow(def.Part, lvl);
+                _haveLevels[kv.Key] = kv.Value;
             }
-            if (!animate) { foreach (var x in _grow) x.t.localScale = x.baseScale; _grow.Clear(); }
-            else _molt = 1;
+            if (!animate) foreach (var o in _organs) o.Born = -9;
+            else { _molt = 1; _squashV -= 7; _joy = 1.6f; }
+            SeatHat();
         }
-        readonly Dictionary<string, int> _haveLevels = new Dictionary<string, int>();
 
         public void Clear()
         {
-            foreach (Transform c in _parts) Destroy(c.gameObject);
-            foreach (var ch in _chains) foreach (var s in ch.Segs) if (s != null) Destroy(s.gameObject);
-            _chains.Clear(); _grow.Clear(); _byPart.Clear(); _haveLevels.Clear();
+            foreach (var o in _organs) if (o.T != null) Destroy(o.T.gameObject);
+            _organs.Clear(); _haveLevels.Clear(); _worn.Clear(); _flash = 0; _molt = 0;
+            SetForm(0); SeatHat();
         }
 
-        void AddPart(string part, int level)
+        // ---------------------------------------------------------------- one showpiece per place
+
+        /// <summary>
+        /// Twenty powers at once made a ball of spikes without a face. Every power still shows the moment you pick it, but each part of the body wears one
+        /// at a time: a new one on the back takes over from the old one there, which has been absorbed (it works on, of course).
+        /// </summary>
+        static string Place(string part) => part switch
         {
-            var acc = _accent; var skin = _skin;
+            "eyes" or "lure" or "crown" => "head", "maw" or "crusher" => "mouth", "siphons" or "acid" or "membrane" or "hull" => "sides", "cilia" or "stomp" or "tentacles" => "feet", "chameleon" => "skin", "gravity" => "air", _ => "back",
+        };
+        readonly Dictionary<string, string> _worn = new Dictionary<string, string>();
+
+        void Wear(string part)
+        {
+            var place = Place(part); if (_worn.TryGetValue(place, out var old) && old == part) return;
+            _worn[place] = part;
+            foreach (var o in _organs) { if (o.Kind == old) { o.Hidden = true; o.T.gameObject.SetActive(false); } else if (o.Kind == part && o.Hidden) { o.Hidden = false; o.Born = _t; o.T.gameObject.SetActive(true); } }
+        }
+
+        Organ Add(string kind, string model, Vector3 from, Vector3 dir, float size, Fit fit = Fit.Skin, float roll = 0, float sink = 0.05f, bool flip = false, bool shadow = false)
+        {
+            var parent = fit == Fit.Jaw ? _jawT : _pivot;
+            var o = new Organ { Kind = kind, From = from, Dir = dir.normalized, Size = size, Fit = fit, Roll = roll, Sink = sink, Flip = flip, Born = _t, Phase = _organs.Count * 1.7f, Index = _organs.Count };
+            o.P = new LifePart(parent, model, _a, _b, _mat, shadow); o.T = o.P.T;
+            _organs.Add(o); Seat(o);
+            return o;
+        }
+
+        void Both(string kind, string model, Vector3 from, Vector3 dir, float size, Fit fit = Fit.Skin, float roll = 0, float sink = 0.05f, bool shadow = false)
+        {
+            Add(kind, model, from, dir, size, fit, roll, sink, false, shadow);
+            Add(kind, model, new Vector3(-from.x, from.y, from.z), new Vector3(-dir.x, dir.y, dir.z), size, fit, -roll, sink, true, shadow);
+        }
+
+        void Seat(Organ o)
+        {
+            var model = _body.Model; var t = o.T; Vector3 p, n;
+            switch (o.Fit)
+            {
+                case Fit.Rail:
+                    ModelPack.Surface(model, new Vector3(o.From.x, 0, o.From.z), Vector3.up, out p, out n);
+                    o.Pos = p - Vector3.up * o.Sink * o.Size; o.Rot = Quaternion.Euler(-4, 0, -o.From.x * 90);
+                    break;
+                case Fit.Foot:
+                    ModelPack.Surface(model, new Vector3(0, -0.2f, o.From.z), new Vector3(o.Dir.x, -0.35f, 0), out p, out n);
+                    o.Pos = new Vector3(p.x * 0.96f, GroundY, o.From.z); o.Rot = Quaternion.Euler(0, Mathf.Sign(o.Dir.x) * 16, 0);
+                    break;
+                case Fit.Skirt:
+                    ModelPack.Surface(model, new Vector3(0, -0.06f, 0), Vector3.right, out p, out n);
+                    o.Pos = new Vector3(0, -0.05f, -0.03f); o.Rot = Quaternion.identity; t.localScale = Vector3.one * (o.Size = Mathf.Clamp(p.x / 0.4f, 0.8f, 1.5f) * o.Sink);
+                    break;
+                case Fit.Crown:
+                    ModelPack.Surface(model, new Vector3(0, 0, Forms[_form].Eye.z - Forms[_form].EyeR * 1.2f), Vector3.up, out p, out n);
+                    o.Pos = new Vector3(0, p.y - 0.03f, p.z); o.Rot = Quaternion.Euler(-8, 0, 0);
+                    break;
+                case Fit.Disc:
+                    o.Pos = new Vector3(0, GroundY + 0.06f, 0); o.Rot = Quaternion.identity;
+                    break;
+                default:
+                    ModelPack.Surface(model, o.From, o.Dir, out p, out n);
+                    n = Vector3.Slerp(n, o.Dir, 0.45f).normalized;
+                    o.Pos = p - n * o.Sink * o.Size; o.Rot = Quaternion.LookRotation(n, Mathf.Abs(n.y) > 0.93f ? Vector3.forward : Vector3.up) * Quaternion.Euler(0, 0, o.Roll);
+                    if (o.Fit == Fit.Jaw) o.Pos -= _jawT.localPosition;
+                    break;
+            }
+            t.localPosition = o.Pos; t.localRotation = o.Rot; t.localScale = new Vector3(o.Flip && Mirrored(o.Kind) ? -o.Size : o.Size, o.Size, o.Size);
+        }
+
+        static bool Mirrored(string kind) => kind == "crusher";
+
+        static Vector3 V(float x, float y, float z) => new Vector3(x, y, z);
+
+        void Grow(string part, int level)
+        {
+            var mid = V(0, 0, -0.05f); float big = 1 + (level - 1) * 0.14f;
             switch (part)
             {
                 case "tentacles":
-                {
-                    int per = level == 1 ? 4 : 2;
-                    for (int i = 0; i < per; i++)
-                    {
-                        float a = (Count("tentacles") * 47 + i * (360f / per)) * Mathf.Deg2Rad;
-                        var anchor = new GameObject("tentacle").transform; anchor.SetParent(_parts, false);
-                        anchor.localPosition = new Vector3(Mathf.Cos(a) * 0.38f, -0.12f, Mathf.Sin(a) * 0.3f + 0.05f);
-                        Grow("tentacles", anchor);
-                        var segs = new Transform[10];
-                        for (int s = 0; s < segs.Length; s++)
-                        {
-                            float sc = 0.2f * (1 - s / 12f) * (1 + level * 0.12f);
-                            segs[s] = Make("seg", null, _sphere, s % 2 == 0 ? skin : acc, Vector3.zero, Vector3.zero, Vector3.one * sc, false);
-                            segs[s].position = anchor.position;
-                        }
-                        _chains.Add(new Chain { Anchor = anchor, Segs = segs, SegLen = 0.075f * (1 + level * 0.15f), Phase = a * 3, Amp = 0.6f });
-                    }
+                    if (level == 1) { Both(part, "p_tentacle", V(0, -0.12f, 0.05f), V(1, -0.12f, 0.1f), 0.62f); Both(part, "p_tentacle", V(0, -0.12f, -0.12f), V(1, -0.1f, -0.7f), 0.66f); }
+                    else if (level == 2) Both(part, "p_tentacle", V(0, 0.02f, -0.1f), V(1, 0.35f, -0.25f), 0.7f);
+                    else Both(part, "p_tentacle", V(0, -0.1f, 0.12f), V(1, -0.05f, 0.75f), 0.74f);
                     break;
-                }
                 case "spines":
-                    for (int i = 0; i < 7 + level * 3; i++)
-                    {
-                        var dir = Fib(i + level * 13, 40);
-                        if (dir.y < -0.3f) continue;
-                        var t = Make("spine", _parts, _cone, acc, dir * 0.45f, Quaternion.LookRotation(dir).eulerAngles, new Vector3(0.1f, 0.1f, 0.32f + level * 0.07f));
-                        Grow("spines", t);
-                    }
+                    if (level == 1) { Both(part, "p_spine", mid, V(0.75f, 0.8f, 0.05f), 0.27f); Both(part, "p_spine", V(0, 0, -0.18f), V(0.7f, 0.75f, -0.3f), 0.25f); }
+                    else if (level == 2) { Both(part, "p_spine", mid, V(1, 0.3f, -0.1f), 0.3f); Both(part, "p_spine", V(0, 0, 0.06f), V(1, 0.45f, 0.3f), 0.27f); }
+                    else { Both(part, "p_spine", V(0, 0, -0.15f), V(1, 0.05f, -0.55f), 0.34f); Both(part, "p_spine", mid, V(0.35f, 1, -0.1f), 0.33f); }
                     break;
                 case "plates":
-                    for (int i = 0; i < 5; i++)
-                    {
-                        float yaw = (i - 2) * 34f * Mathf.Deg2Rad;
-                        float pitch = (35 + level * 18) * Mathf.Deg2Rad;
-                        var dir = new Vector3(Mathf.Sin(yaw) * Mathf.Cos(pitch), Mathf.Sin(pitch), -Mathf.Cos(yaw) * Mathf.Cos(pitch)).normalized;
-                        var t = Make("plate", _parts, _sphere, acc, dir * 0.46f, Quaternion.LookRotation(dir).eulerAngles, new Vector3(0.42f, 0.34f, 0.12f));
-                        Grow("plates", t);
-                    }
+                    if (level == 1) { Add(part, "p_plate", V(0, 0, -0.1f), V(0, 1, -0.25f), 0.36f, sink: 0.12f, shadow: true); Both(part, "p_plate", V(0, 0, -0.12f), V(0.8f, 0.75f, -0.3f), 0.32f, sink: 0.12f); }
+                    else if (level == 2) { Both(part, "p_plate", V(0, 0, 0), V(1, 0.35f, 0.12f), 0.33f, sink: 0.12f); Add(part, "p_plate", V(0, 0, -0.3f), V(0, 1, -0.7f), 0.3f, sink: 0.12f); }
+                    else { Both(part, "p_plate", V(0, -0.02f, -0.2f), V(1, 0.05f, -0.5f), 0.36f, sink: 0.12f); Add(part, "p_plate", V(0, 0, 0.08f), V(0, 1, 0.1f), 0.33f, sink: 0.12f); }
                     break;
                 case "siphons":
-                    for (int i = -1; i <= 1; i += 2)
-                    {
-                        var t = Make("siphon", _parts, _cone, skin, new Vector3(i * (0.2f + level * 0.05f), -0.02f, -0.42f), new Vector3(0, 180 + i * 18, 0), new Vector3(0.22f, 0.22f, 0.3f + level * 0.06f));
-                        Make("jet", t, _sphere, _glowMat, new Vector3(0, 0, 1.05f), Vector3.zero, Vector3.one * 0.55f, false);
-                        Grow("siphons", t);
-                    }
+                    Both(part, "p_siphon", V(0.12f, level == 2 ? 0.12f : 0, -0.1f), level == 1 ? V(0.55f, 0.05f, -1) : level == 2 ? V(0.7f, 0.6f, -0.9f) : V(1, -0.1f, -0.6f), 0.25f * big, sink: 0.1f);
                     break;
                 case "lure":
-                {
-                    var stalk = Make("lureStalk", _parts, _cone, skin, new Vector3(0, 0.38f, 0.15f), new Vector3(-60 - level * 5, 0, 0), new Vector3(0.06f, 0.06f, 0.55f + level * 0.15f));
-                    var bulb = Make("lureBulb", stalk, _sphere, _glowMat, new Vector3(0, 0, 1.05f), Vector3.zero, new Vector3(3.2f, 3.2f, 0.55f) * (1 + level * 0.15f), false);
-                    var l = bulb.gameObject.AddComponent<Light>(); l.type = LightType.Point; l.color = Palette.Hex(_skinDef.Glow); l.range = 4 + level; l.intensity = 2.5f; l.shadows = LightShadows.None;
-                    Grow("lure", stalk);
+                    Add(part, "p_lure", V((level - 2) * (level == 1 ? 0 : 0.12f), 0, 0.12f), V((level == 1 ? 0 : level == 2 ? 0.35f : -0.35f), 1, 0.75f), 0.58f);
                     break;
-                }
                 case "eyes":
-                    for (int i = -1; i <= 1; i += 2)
-                    {
-                        var stalk = Make("eyeStalk", _parts, _cone, skin, new Vector3(i * 0.18f, 0.3f, 0.2f), new Vector3(-55, i * 25, 0), new Vector3(0.07f, 0.07f, 0.38f + level * 0.08f));
-                        Make("eyeBall", stalk, _sphere, _glowMat, new Vector3(0, 0, 1.05f), Vector3.zero, new Vector3(2.4f, 2.4f, 0.42f), false);
-                        Grow("eyes", stalk);
-                    }
+                    if (level == 1) Both(part, "p_eyestalk", V(0, 0.05f, 0.1f), V(0.75f, 1, 0.15f), 0.42f); else Both(part, "p_eyestalk", V(0, 0.05f, -0.1f), V(0.9f, 0.9f, -0.35f), 0.36f);
                     break;
                 case "maw":
-                {
-                    var ring = new GameObject("maw").transform; ring.SetParent(_parts, false);
-                    ring.localPosition = new Vector3(0, 0, 0.44f + level * 0.02f);
-                    for (int i = 0; i < 12; i++)
-                    {
-                        float a = i / 12f * Mathf.PI * 2;
-                        Make("fang", ring, _cone, acc, new Vector3(Mathf.Cos(a) * 0.24f, Mathf.Sin(a) * 0.2f, 0), Quaternion.LookRotation(new Vector3(-Mathf.Cos(a), -Mathf.Sin(a), 0.6f)).eulerAngles, new Vector3(0.06f, 0.06f, 0.2f + level * 0.04f));
-                    }
-                    Grow("maw", ring);
+                    if (level == 1) Both(part, "p_fang", V(0.1f, -0.14f, 0.2f), V(0.75f, 0.05f, 1), 0.3f, Fit.Jaw); else if (level == 2) Both(part, "p_fang", V(0.1f, -0.14f, 0.1f), V(1, 0.05f, 0.55f), 0.27f, Fit.Jaw); else Both(part, "p_fang", V(0.02f, -0.16f, 0.2f), V(0.3f, 0, 1), 0.24f, Fit.Jaw);
                     break;
-                }
                 case "bulk":
-                {
-                    var t = Make("bulk", _parts, _sphere, skin, new Vector3(0, 0.22f + level * 0.04f, -0.3f - level * 0.04f), Vector3.zero, new Vector3(0.7f, 0.6f, 0.72f) * (1 + level * 0.1f));
-                    Grow("bulk", t);
+                    if (level == 1) Add(part, "p_hump", V(0, 0, -0.14f), V(0, 1, -0.5f), 0.52f, sink: 0.12f, shadow: true); else Both(part, "p_hump", V(0, 0, -0.1f), level == 2 ? V(0.9f, 0.6f, -0.35f) : V(1, 0, -0.1f), 0.4f, sink: 0.12f, shadow: true);
                     break;
-                }
                 case "acid":
-                    for (int i = -1; i <= 1; i += 2)
-                    {
-                        var sac = MakeGlowSac(new Vector3(i * 0.46f, 0.1f, -0.12f + level * 0.08f), Palette.Of(Dna.Toxin), 0.24f + level * 0.04f);
-                        Grow("acid", sac);
-                    }
+                    if (level == 1) Both(part, "p_acid", V(0, 0, 0), V(1, 0.3f, -0.12f), 0.27f); else if (level == 2) Both(part, "p_acid", V(0, 0, -0.15f), V(0.8f, 0.75f, -0.45f), 0.25f); else Both(part, "p_acid", V(0, 0, 0.1f), V(1, 0.05f, 0.35f), 0.23f);
                     break;
                 case "membrane":
-                {
-                                        for (int i = 0; i < 3; i++) Grow("membrane", Make("frill", _parts, _fin, acc, new Vector3(0, 0.12f, -0.35f), new Vector3(-30, 180 + (i - 1) * 40, 0), new Vector3(0.4f, 0.04f, 0.3f)));
+                    if (level == 1) Both(part, "p_frill", V(0, 0.02f, -0.05f), V(1, 0.45f, -0.35f), 0.6f, roll: 18); else if (level == 2) Add(part, "p_frill", V(0, 0, -0.1f), V(0, 1, -0.45f), 0.62f, roll: 90); else Both(part, "p_frill", V(0, 0, -0.2f), V(1, 0.15f, -0.9f), 0.56f, roll: 8);
                     break;
-                }
                 case "volt":
-                {
-                    var organ = MakeGlowSac(new Vector3(0, 0.5f, -0.15f), Palette.Of(Dna.Volt), 0.28f + level * 0.04f);
-                    for (int i = 0; i < 3; i++) Make("coil", organ, _cone, acc, Vector3.zero, new Vector3(-60, i * 120, 0), new Vector3(0.25f, 0.25f, 1.2f));
-                    Grow("volt", organ);
+                    if (level == 1) Add(part, "p_volt", V(0, 0, -0.08f), V(0, 1, -0.35f), 0.38f); else Both(part, "p_volt", V(0, 0, -0.08f), level == 2 ? V(0.8f, 0.8f, -0.2f) : V(1, 0.3f, -0.5f), 0.31f);
                     break;
-                }
-                case "cilia":
-                {
-                    var ring = new GameObject("cilia").transform; ring.SetParent(_parts, false);
-                    for (int i = 0; i < 26; i++)
-                    {
-                        float a = i / 26f * Mathf.PI * 2;
-                        Make("cilium", ring, _cone, acc, new Vector3(Mathf.Cos(a) * 0.48f, -0.05f, Mathf.Sin(a) * 0.48f), new Vector3(10, -a * Mathf.Rad2Deg + 90, 0), new Vector3(0.03f, 0.03f, 0.18f + level * 0.04f), false);
-                    }
-                    Grow("cilia", ring);
-                    break;
-                }
+                case "cilia": Add(part, "p_cilia", mid, Vector3.up, 1, Fit.Skirt, 0, 0.94f + level * 0.09f); break;
                 case "spores":
-                    for (int i = 0; i < 4 + level * 2; i++)
-                    {
-                        var dir = Fib(i * 3 + 5, 30); if (dir.y < 0) dir.y = -dir.y;
-                        Grow("spores", MakeGlowSac(dir * 0.46f, Palette.Of(Dna.Toxin), 0.1f));
-                    }
+                    if (level == 1) { Both(part, "p_spore", V(0, 0, -0.05f), V(0.7f, 0.9f, -0.15f), 0.27f); Add(part, "p_spore", V(0, 0, -0.2f), V(0.15f, 1, -0.6f), 0.33f); }
+                    else { Both(part, "p_spore", V(0, 0, -0.15f), V(1, 0.4f, -0.4f), 0.28f); Add(part, "p_spore", V(0, 0, 0.05f), V(-0.15f, 1, 0.05f), 0.24f); }
                     break;
                 case "gravity":
-                {
-                    var ring = Make("gravityRing", _parts, MeshKit.QuadXZ(), Mats.Glow(Palette.Hdr(Palette.Of(Dna.Void), 2.5f), 1, 0.08f), new Vector3(0, 0.05f, 0), Vector3.zero, Vector3.one * (2.6f + level * 0.6f), false);
-                    var orb = MakeGlowSac(new Vector3(0, 0.52f, 0), Palette.Of(Dna.Void), 0.2f);
-                    Grow("gravity", ring); Grow("gravity", orb);
-                    break;
-                }
-                case "crown":
-                    for (int i = 0; i < 7; i++)
+                    Add(part, "p_gravity", V(0, 0, -0.05f), V(0, 1, -0.2f), 0.44f + level * 0.08f);
+                    if (level == 1)
                     {
-                        float a = i / 7f * Mathf.PI * 2;
-                        Grow("crown", Make("crownHorn", _parts, _cone, _glowMat, new Vector3(Mathf.Cos(a) * 0.26f, 0.4f, Mathf.Sin(a) * 0.26f - 0.05f), new Vector3(-70, -a * Mathf.Rad2Deg + 90, 0), new Vector3(0.08f, 0.08f, 0.42f)));
+                        var go = new GameObject("gravityRing"); go.transform.SetParent(_pivot, false); go.AddComponent<MeshFilter>().sharedMesh = MeshKit.QuadXZ();
+                        var mr = go.AddComponent<MeshRenderer>(); mr.sharedMaterial = _ringMat = Mats.Glow(Palette.Hdr(Palette.Of(Dna.Void), 1.4f), 1, 0.05f, true); mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                        var o = new Organ { Kind = "ring", T = go.transform, Fit = Fit.Disc, Size = 3.2f, Born = _t }; _organs.Add(o); Seat(o);
                     }
                     break;
-                // ---- Stage 2 organs: metal swallowed from the town, grown into the body
+                case "crown": Add(part, "p_crown", mid, Vector3.up, 0.42f, Fit.Crown, shadow: true); break;
                 case "hull":
-                {
-                    var steel = AlloyMat();
-                    for (int i = 0; i < 6; i++)
-                    {
-                        float yaw = (i % 3 - 1) * 40f * Mathf.Deg2Rad, pitch = (i < 3 ? 20 : 55) * Mathf.Deg2Rad;
-                        var dir = new Vector3(Mathf.Sin(yaw) * Mathf.Cos(pitch), Mathf.Sin(pitch), Mathf.Cos(yaw) * Mathf.Cos(pitch) * (i < 3 ? 1 : -1)).normalized;
-                        Grow("hull", Make("hullPlate", _parts, _box, steel, dir * 0.48f, Quaternion.LookRotation(dir).eulerAngles, new Vector3(0.34f, 0.26f, 0.08f) * (1 + level * 0.1f)));
-                    }
+                    if (level == 1) { Both(part, "p_hull", V(0, 0, 0), V(1, 0.25f, 0.05f), 0.34f, sink: 0.0f); Both(part, "p_hull", V(0, 0, -0.15f), V(0.8f, 0.7f, -0.25f), 0.31f, sink: 0.0f); }
+                    else if (level == 2) Both(part, "p_hull", V(0, 0, -0.2f), V(1, 0.1f, -0.7f), 0.34f, sink: 0.0f); else { Add(part, "p_hull", V(0, 0, -0.1f), V(0, 1, -0.3f), 0.38f, sink: 0.0f); Both(part, "p_hull", V(0, 0, 0.1f), V(1, 0.2f, 0.45f), 0.29f, sink: 0.0f); }
                     break;
-                }
                 case "railspine":
-                {
-                    var steel = AlloyMat();
-                    var rail = Make("rail", _parts, _box, steel, new Vector3(0, 0.52f, -0.05f), Vector3.zero, new Vector3(0.1f, 0.12f, 0.9f + level * 0.15f));
-                    Make("railGlow", rail, _box, _glowMat, new Vector3(0, 0.6f, 0), Vector3.zero, new Vector3(0.6f, 0.3f, 0.95f), false);
-                    for (int i = -1; i <= 1; i += 2) Make("coil", rail, _box, steel, new Vector3(i * 0.9f, 0, 0.2f), Vector3.zero, new Vector3(0.6f, 1.6f, 0.15f));
-                    Grow("railspine", rail);
+                    if (level == 1) Add(part, "p_rail", V(0, 0, -0.1f), Vector3.up, 0.86f, Fit.Rail, sink: -0.02f, shadow: true); else Both(part, "p_rail", V(level == 2 ? 0.2f : 0.32f, 0, -0.12f), Vector3.up, 0.72f, Fit.Rail, sink: -0.02f);
                     break;
-                }
                 case "emp":
-                {
-                    var g = MakeGlowSac(new Vector3(0, 0.55f, 0.15f), Palette.Of(Dna.Volt), 0.2f + level * 0.04f);
-                    for (int i = 0; i < 4; i++) Make("prong", g, _cone, AlloyMat(), Vector3.zero, new Vector3(-50, i * 90, 0), new Vector3(0.3f, 0.3f, 1.8f));
-                    Grow("emp", g);
+                    if (level == 1) Add(part, "p_emp", V(0, 0, -0.18f), V(0, 1, -0.75f), 0.42f); else Both(part, "p_emp", V(0, 0, -0.05f), level == 2 ? V(0.85f, 0.8f, 0.1f) : V(1, 0.2f, -0.6f), 0.33f);
                     break;
-                }
-                case "crusher":
-                    for (int i = -1; i <= 1; i += 2)
-                        Grow("crusher", Make("crusherJaw", _parts, _cone, AlloyMat(), new Vector3(i * 0.24f, -0.08f, 0.42f), new Vector3(0, i * -25, 0), new Vector3(0.16f, 0.12f, 0.38f + level * 0.08f)));
-                    break;
+                case "crusher": Both(part, "p_crusher", V(0.05f, level == 2 ? -0.16f : -0.1f, 0.18f), level == 1 ? V(0.8f, -0.05f, 1) : level == 2 ? V(1, -0.2f, 0.7f) : V(0.55f, 0.25f, 1), 0.4f * big); break;
                 case "stomp":
-                    for (int i = 0; i < 4; i++)
-                    {
-                        float a = (i + 0.5f) / 4f * Mathf.PI * 2;
-                        Grow("stomp", Make("tread", _parts, _sphere, acc, new Vector3(Mathf.Cos(a) * 0.38f, -0.38f, Mathf.Sin(a) * 0.34f), Vector3.zero, new Vector3(0.26f, 0.16f, 0.3f) * (1 + level * 0.12f)));
-                    }
+                    if (level == 1) Both(part, "p_stomp", V(0, 0, 0.2f), V(1, 0, 0), 0.32f, Fit.Foot, shadow: true); else Both(part, "p_stomp", V(0, 0, level == 2 ? -0.24f : -0.02f), V(1, 0, 0), 0.34f, Fit.Foot, shadow: true);
                     break;
                 case "chameleon":
-                    _skin.SetFloat("_VeinScale", 6f);
-                    for (int i = 0; i < 5; i++)
-                    {
-                        var dir = Fib(i * 5 + 2, 20); if (dir.y < 0.1f) dir.y = 0.3f;
-                        Grow("chameleon", Make("scale", _parts, _sphere, _skin, dir.normalized * 0.47f, Quaternion.LookRotation(dir).eulerAngles, new Vector3(0.22f, 0.22f, 0.06f)));
-                    }
+                    if (level == 1) { Both(part, "p_scale", V(0, 0, 0), V(1, 0.55f, -0.1f), 0.34f, sink: 0); Add(part, "p_scale", V(0, 0, -0.1f), V(0, 1, -0.5f), 0.36f, sink: 0); } else { Both(part, "p_scale", V(0, 0, -0.2f), V(1, 0.3f, -0.6f), 0.36f, sink: 0); Both(part, "p_scale", V(0, 0, 0.1f), V(0.6f, 1, 0.1f), 0.26f, sink: 0); }
                     break;
-                case "reactor":
-                {
-                    var core = MakeGlowSac(new Vector3(0, 0.42f, -0.36f), Palette.Warning, 0.32f);
-                    for (int i = 0; i < 6; i++) Make("vent", core, _box, AlloyMat(), Quaternion.Euler(0, i * 60, 0) * new Vector3(0, 0, 0.55f), new Vector3(0, i * 60, 0), new Vector3(0.3f, 0.7f, 0.12f));
-                    Grow("reactor", core);
-                    break;
-                }
+                case "reactor": Add(part, "p_reactor", V(0, 0, -0.1f), V(0, 0.75f, -0.9f), 0.44f, shadow: true); break;
+                default: Add(part, "p_star", mid, V(0, 1, -0.3f), 0.35f); break;
             }
         }
 
-        Transform MakeGlowSac(Vector3 pos, Color c, float size)
-        {
-            var mat = Mats.Bio("sac_" + c, Palette.Hdr(c, 1.2f), 1.2f, Palette.Hdr(c, 3f), 0.9f, 0.08f, 0.9f, 5f, 8f);
-            mat.SetColor("_EmissionColor", Palette.Hdr(c, 0.6f));
-            return Make("sac", _parts, _sphere, mat, pos, Vector3.zero, Vector3.one * size, false);
-        }
+        // ---------------------------------------------------------------- reactions
 
-        static Vector3 Fib(int i, int n)
-        {
-            float y = 1 - (i % n + 0.5f) / n * 2;
-            float r = Mathf.Sqrt(1 - y * y);
-            float a = i * 2.39996f;
-            return new Vector3(Mathf.Cos(a) * r, y, Mathf.Sin(a) * r);
-        }
+        /// <summary>A bite went down: the jaw snaps, the throat bulges, the eyes smile.</summary>
+        public void Swallow(float amount) { _chomp = 1; _squashV += 3f + amount * 7f; _joy = Mathf.Min(1.2f, _joy + 0.25f + amount * 0.5f); }
+        public void Hit() { _flash = 1; _squashV += 8; _joy = 0; _blinkT = 0; }
 
-        public void Swallow(float amount) => _bulge = Mathf.Min(1, _bulge + amount);
-        public void Hit() => _hitBristle = 1;
+        // ---------------------------------------------------------------- every frame
 
         void LateUpdate()
         {
-            float dt = Time.deltaTime;
-            _t += dt;
-            // grow-in animation for new parts (elastic overshoot)
-            for (int i = _grow.Count - 1; i >= 0; i--)
+            float dt = Time.deltaTime; if (_body == null || dt <= 0) return;
+            _t += dt; var F = Forms[_form];
+            float yawNow = transform.eulerAngles.y; _turn = Mathf.Lerp(_turn, Mathf.DeltaAngle(_lastYaw, yawNow) / dt, 1 - Mathf.Exp(-dt * 8)); _lastYaw = yawNow;
+            float rel = Mathf.Min(5, GroundSpeed / Mathf.Max(0.05f, Diameter));
+
+            // body: spring squash for bites and hits, stretch with speed, breathing at rest, a big swell when it changes
+            Spring.Step(ref _squash, ref _squashV, 0, 240, 13, dt, -0.34f, 0.34f);
+            _molt = Mathf.MoveTowards(_molt, 0, dt * 1.1f); _flash = Mathf.MoveTowards(_flash, 0, dt * 4.5f); _joy = Mathf.MoveTowards(_joy, 0, dt * 0.9f);
+            _dead = Mathf.MoveTowards(_dead, Dead ? 1 : 0, dt * 2.5f);
+            float breathe = Mathf.Sin(_t * 2.4f) * 0.022f * (1 - _dead), stretch = Speed01 * 0.07f + (Dashing ? 0.2f : 0), swell = Mathf.Sin(_molt * Mathf.PI * 3) * _molt * 0.14f;
+            var size = new Vector3(1 + _squash * 0.6f - stretch * 0.45f + breathe + swell + _dead * 0.12f, 1 - _squash - stretch * 0.35f - breathe + swell - _dead * 0.32f, 1 + _squash * 0.35f + stretch + swell + _dead * 0.08f);
+            _phase += dt * (3.6f + rel * 3.4f); _step += dt * Mathf.Min(17, 7.2f * rel);
+            float walk = Mathf.Clamp01(rel * 1.4f), hop = F.Legs > 0 ? Mathf.Abs(Mathf.Sin(_step)) * 0.035f * walk : Mathf.Sin(_t * 2.2f) * 0.018f;
+            _pivot.localScale = size;
+            _pivot.localPosition = new Vector3(0, GroundY * (1 - size.y) + hop, 0);
+            _pivot.localRotation = Quaternion.Euler(Dashing ? 7 : -3 + Mathf.Sin(_step * 2) * 1.5f * walk, Mathf.Sin(_phase - 0.8f) * 3.5f * walk, F.Legs > 0 ? Mathf.Sin(_step) * 3f * walk : 0);
+
+            // jaw: hangs a little open, gapes for food, slams shut on a bite
+            float gape = Dead ? 0.3f : _chomp > 0.45f ? -0.02f : Dashing ? 0.55f : 0.05f + Appetite * 0.5f + _joy * 0.06f + Mathf.Sin(_t * 2.4f) * 0.02f; _chomp = Mathf.MoveTowards(_chomp, 0, dt * 5);
+            Spring.Step(ref _jaw, ref _jawV, gape, 700, 36, dt, -0.05f, 0.68f);
+            _jawT.localRotation = Quaternion.Euler(_jaw * Mathf.Rad2Deg, 0, 0);
+
+            float glow = _molt * 1.2f + Feast * 0.6f + (Dashing ? 0.4f : 0), flash = _flash > 0.01f ? _flash * 0.8f : Weak > 0.01f ? -Weak * 0.22f * (0.5f + 0.5f * Mathf.Sin(_t * 9)) : 0;
+            var fx = new Vector4(flash, _dead * 0.3f, 0, glow);
+            _body.Anim = new Vector4(_phase, F.Tail * (0.5f + 0.5f * walk) + Mathf.Min(0.1f, Mathf.Abs(_turn) * 0.0004f), _step, F.Legs * walk);
+            _body.Anim2 = new Vector4(_jaw, F.Hinge.x, F.Hinge.y, F.Flap * (0.55f + 0.45f * walk)); _body.Fx = fx; _body.Push();
+
+            Eyes(F, dt, fx);
+            foreach (var o in _organs) if (!o.Hidden) Animate(o, dt, rel, walk, fx);
+            if (_hat != null && _hat.T.gameObject.activeSelf && _hat.Fx.x != flash) { _hat.Fx = new Vector4(flash, 0, 0, 0); _hat.Push(); }
+        }
+
+        void Eyes(Form F, float dt, Vector4 fx)
+        {
+            // where to look: at the target if there is one, otherwise ahead and around a little
+            Vector2 want = new Vector2(Mathf.Clamp(_turn * 0.05f, -16, 16) + Mathf.Sin(_t * 0.7f) * 7, Mathf.Sin(_t * 0.53f + 2) * 4);
+            if (LookAt.HasValue)
             {
-                var (t, s, born) = _grow[i];
-                if (t == null) { _grow.RemoveAt(i); continue; }
-                float u = Mathf.Clamp01((_t - born) / 0.7f);
-                float e = 1 + Mathf.Sin(u * Mathf.PI * 2.5f) * (1 - u) * 0.5f;
-                t.localScale = s * Mathf.SmoothStep(0, 1, u) * e;
-                if (u >= 1) { t.localScale = s; _grow.RemoveAt(i); }
+                var d = transform.InverseTransformPoint(LookAt.Value) - new Vector3(0, F.Eye.y, F.Eye.z);
+                if (d.sqrMagnitude > 1e-4f) want = new Vector2(Mathf.Clamp(Mathf.Atan2(d.x, Mathf.Max(0.05f, d.z)) * Mathf.Rad2Deg, -32, 32), Mathf.Clamp(-Mathf.Atan2(d.y, new Vector2(d.x, d.z).magnitude) * Mathf.Rad2Deg * 0.6f, -10, 20));
             }
-
-            _bulge = Mathf.MoveTowards(_bulge, 0, dt * 2.2f);
-            _hitBristle = Mathf.MoveTowards(_hitBristle, 0, dt * 3);
-            _molt = Mathf.MoveTowards(_molt, 0, dt * 0.8f);
-
-            // squash & stretch along motion, breathing at rest
-            float breathe = Mathf.Sin(_t * 2.4f) * 0.035f;
-            float stretch = Speed01 * 0.16f;
-            float bulge = Mathf.Sin(_bulge * Mathf.PI) * 0.18f;
-            _core.localScale = new Vector3(1 - stretch * 0.5f + breathe + bulge, 1 - stretch * 0.4f - breathe + bulge * 0.6f, 1 + stretch + bulge * 0.4f);
-            _nucleus.localScale = Vector3.one * (0.38f + Mathf.Sin(_t * 3.1f) * 0.03f + _molt * 0.2f);
-            _halo.localScale = Vector3.one * (1.06f + _molt * 0.6f + Mathf.Sin(_t * 1.7f) * 0.015f);
-            _mouthRing.localScale = Vector3.one * (1 + _bulge * 0.6f);
-            _skin.SetFloat("_VeinAmount", 0.45f + _molt * 0.55f + _charge * 0.4f);
-            _skin.SetFloat("_Flash", _hitBristle * 0.55f);
-
-            if (_byPart.TryGetValue("spines", out var spines))
-                foreach (var s in spines) if (s != null) s.localPosition = s.localPosition.normalized * (0.45f + _hitBristle * 0.08f);
-            if (_byPart.TryGetValue("cilia", out var cilia))
-                foreach (var c in cilia) if (c != null) c.localRotation = Quaternion.Euler(Mathf.Sin(_t * 18) * 6, _t * 30, 0);
-            if (_byPart.TryGetValue("gravity", out var grav))
-                foreach (var g in grav) if (g != null && g.name == "gravityRing") g.localRotation = Quaternion.Euler(0, _t * 90, 0);
-            if (_byPart.TryGetValue("siphons", out var sip))
-                foreach (var s in sip) if (s != null && s.childCount > 0) s.GetChild(0).localScale = Vector3.one * (0.4f + Speed01 * 0.5f + Mathf.Sin(_t * 30) * 0.05f);
-            if (_byPart.TryGetValue("volt", out var volt))
-                foreach (var v in volt) if (v != null) v.localRotation = Quaternion.Euler(0, _t * (60 + _charge * 400), 0);
-
-            // tentacles: each segment trails its parent with a travelling wave
-            var back = -transform.forward;
-            var side = transform.right;
-            float scale = transform.lossyScale.x;
-            foreach (var ch in _chains)
+            _gaze = Vector2.Lerp(_gaze, want, 1 - Mathf.Exp(-dt * 11));
+            _blink -= dt; if (_blink <= 0) { _blink = Random.Range(1.8f, 4.6f); _blinkT = 0; }
+            _blinkT = Mathf.Min(1, _blinkT + dt * 6.5f); float shut = Mathf.Sin(_blinkT * Mathf.PI);
+            // lids: wide and worried when afraid, brows drawn together when hunting, squeezed up with joy after a good bite
+            float open = Mathf.Lerp(-42, -76, Fear) + (Appetite > 0.1f ? 7 : 0) + Mathf.Min(1, _joy) * 10;
+            float sly = Mathf.Lerp(20, -14, Fear) + (Dashing ? 8 : 0);   // + = the inner corners lower than the outer ones
+            float lid = Mathf.Lerp(open, 18, Mathf.Max(shut, _dead)), pop = 1 + Fear * 0.12f + Mathf.Min(1, _joy) * 0.05f;
+            for (int s = -1; s <= 1; s += 2)
             {
-                if (ch.Anchor == null) continue;
-                var prev = ch.Anchor.position;
-                bool hidden = ch.Anchor.localScale.x < 0.05f;
-                for (int i = 0; i < ch.Segs.Length; i++)
-                {
-                    var s = ch.Segs[i];
-                    s.gameObject.SetActive(!hidden);
-                    float len = ch.SegLen * scale;
-                    var dir = (s.position - prev);
-                    if (dir.sqrMagnitude < 1e-6f) dir = back;
-                    dir = Vector3.Slerp(dir.normalized, (back + (ch.Anchor.position - transform.position).normalized).normalized, dt * 3f);
-                    var wave = side * Mathf.Sin(_t * 6 + ch.Phase - i * 0.8f) * ch.Amp * len * (0.4f + Speed01);
-                    var want = prev + dir.normalized * len + wave * 0.5f;
-                    s.position = want;
-                    s.localScale = Vector3.one * scale * 0.2f * (1 - i / 12f);
-                    prev = want;
-                }
+                var eye = s > 0 ? _eyeR : _eyeL; var cap = s > 0 ? _lidR : _lidL;
+                var face = Quaternion.LookRotation(new Vector3(F.Look.x * s, F.Look.y, F.Look.z));
+                eye.T.localRotation = face * Quaternion.Euler(_gaze.y, _gaze.x, 0); cap.T.localRotation = face * Quaternion.Euler(0, 0, s * sly) * Quaternion.Euler(lid, 0, 0);
+                eye.T.localScale = Vector3.one * F.EyeR * pop; cap.T.localScale = Vector3.one * F.EyeR * pop * 1.03f;
+                eye.Fx = new Vector4(Mathf.Max(0, fx.x) * 0.5f, 0, 0, 0); eye.Push(); cap.Fx = fx; cap.Push();
             }
         }
 
-        void OnDestroy()
+        void Animate(Organ o, float dt, float rel, float walk, Vector4 fx)
         {
-            foreach (var ch in _chains) foreach (var s in ch.Segs) if (s != null) Destroy(s.gameObject);
+            float age = _t - o.Born, grow = 1;
+            if (age < 0.75f) { float u = Mathf.Clamp01(age / 0.75f); grow = Mathf.SmoothStep(0, 1, u) * (1 + Mathf.Sin(u * Mathf.PI * 2.5f) * (1 - u) * 0.6f); }
+            else if (o.Born > -8) { o.Born = -9; }
+            float k = o.Size * grow; var t = o.T; var p = o.P; float sx = o.Flip && Mirrored(o.Kind) ? -k : k;
+            var pos = o.Pos; var rot = o.Rot; float side = Mathf.Sign(o.Dir.x);
+            if (p == null) { t.localScale = Vector3.one * k * (1 + Mathf.Sin(_t * 3) * 0.04f); return; }
+            p.Fx = fx; p.Anim.x = _phase * 0.8f + o.Phase;
+            switch (o.Kind)
+            {
+                case "tentacles": p.Anim.y = 0.2f + 0.1f * walk; rot *= Quaternion.Euler(Mathf.Sin(_t * 1.9f + o.Phase) * 7, Mathf.Sin(_t * 1.4f + o.Phase) * 10 - side * walk * 26 - Mathf.Clamp(_turn * 0.06f, -22, 22), 0); break;
+                case "spines": pos += o.Rot * Vector3.forward * (_flash * 0.05f); break;
+                case "lure":
+                    p.Anim.y = 0.14f; rot *= Quaternion.Euler(Mathf.Sin(_t * 1.7f + o.Phase) * 6 - walk * 9, 0, Mathf.Sin(_t * 1.3f) * 6); p.Fx.w += 0.3f + 0.3f * Mathf.Sin(_t * 4);
+                    Look.Glow(t.TransformPoint(new Vector3(0, -0.12f, 1.06f)), GlowColor, Diameter * 2.6f, 0.9f); break;
+                case "eyes": p.Anim.y = 0.1f; rot *= Quaternion.Euler(Mathf.Sin(_t * 1.6f + o.Phase) * 7, _gaze.x * 0.5f, 0); break;
+                case "acid": case "spores": { float b = 1 + Mathf.Sin(_t * 3.4f + o.Phase) * 0.05f; k *= b; sx *= b; break; }
+                case "membrane": p.Anim2.w = 0.14f; rot *= Quaternion.Euler(Mathf.Sin(_phase * 0.7f + o.Phase * 0.1f) * 9, 0, 0); break;
+                case "cilia": p.Anim2.w = 0.05f + 0.03f * walk; p.Anim.x = _t * 13; rot *= Quaternion.Euler(0, _t * 24, 0); break;
+                case "volt": rot *= Quaternion.Euler(0, 0, _t * (40 + _charge * 320)); p.Fx.w += _charge * 1.4f; break;
+                case "emp": p.Fx.w += 0.5f + 0.5f * Mathf.Sin(_t * 5); break;
+                case "gravity": rot *= Quaternion.Euler(0, 0, _t * 50); pos += o.Rot * Vector3.forward * (Mathf.Sin(_t * 2) * 0.012f); break;
+                case "siphons": p.Fx.w += Speed01 * 1.2f + (Dashing ? 2 : 0); k *= 1 + (Dashing ? 0.15f : Mathf.Sin(_t * 20) * 0.02f * Speed01); break;
+                case "reactor": p.Fx.w += 0.4f + 0.4f * Mathf.Sin(_t * 3); Look.Glow(t.position, Palette.Warning, Diameter * 2f, 0.7f); break;
+                case "crusher": rot *= Quaternion.Euler(0, side * (_jaw * 30 - 6), 0); break;
+                case "stomp": { float s = Mathf.Sin(_step + (side > 0 ? 0 : Mathf.PI) + (o.From.z < 0 ? Mathf.PI : 0)); pos += new Vector3(0, Mathf.Max(0, Mathf.Cos(_step + (side > 0 ? 0 : Mathf.PI) + (o.From.z < 0 ? Mathf.PI : 0))) * 0.09f * walk, s * 0.11f * walk); break; }
+                case "railspine": p.Fx.w += 0.4f; break;
+            }
+            t.localPosition = pos; t.localRotation = rot; t.localScale = new Vector3(sx, k, k); p.Push();
         }
     }
 }

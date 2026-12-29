@@ -24,14 +24,16 @@ namespace OMX.Core
         /// <summary>Optional UI presenter: (placement, format, onClosed(result, rewardEarned)).</summary>
         public Action<string, AdFormat, Action<AdResult, bool>> Presenter;
 
-        public bool Personalized { get; private set; }
-        public bool ChildDirected { get; private set; }
-        public void SetConsent(bool personalized, bool childDirected) { Personalized = personalized; ChildDirected = childDirected; }
-        public void Initialize(Action<bool> done) => done?.Invoke(InitSucceeds);
+        /// <summary>What the network was told, and every request made of it: tests read these.</summary>
+        public ConsentDecision Privacy { get; private set; }
+        public bool Started { get; private set; }
+        public readonly List<string> Requests = new List<string>();
+        public void SetPrivacy(ConsentDecision d) => Privacy = d;
+        public void Initialize(Action<bool> done) { Started = true; done?.Invoke(InitSucceeds); }
 
         public bool IsReady(string placementId, AdFormat format) => Fill && _loaded.Contains(Key(placementId, format));
 
-        public void Load(string placementId, AdFormat format) { if (Fill) _loaded.Add(Key(placementId, format)); }
+        public void Load(string placementId, AdFormat format) { Requests.Add(placementId); if (Fill) _loaded.Add(Key(placementId, format)); }
 
         static string Key(string id, AdFormat f) => id + ":" + f;
 

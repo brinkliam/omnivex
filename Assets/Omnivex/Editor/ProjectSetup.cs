@@ -55,7 +55,15 @@ namespace OMX.EditorTools
                 if (a == null) continue;
                 a.supportsHDR = true;                 // bloom thresholds above 1 need HDR
                 a.shadowDistance = 60;
-                a.maxAdditionalLightsCount = 8;
+                a.renderScale = 1;                    // SmoothFrames lowers it on devices that need it
+                a.supportsCameraDepthTexture = false; a.supportsCameraOpaqueTexture = false;   // nothing reads them
+                using (var so = new SerializedObject(a))
+                {
+                    // the game lights itself (Look): no per-object lights, no shadows from them
+                    var mode = so.FindProperty("m_AdditionalLightsRenderingMode"); if (mode != null) mode.intValue = 0;
+                    var sh = so.FindProperty("m_AdditionalLightShadowsSupported"); if (sh != null) sh.boolValue = false;
+                    so.ApplyModifiedPropertiesWithoutUndo();
+                }
                 EditorUtility.SetDirty(a);
             }
 
@@ -73,6 +81,9 @@ namespace OMX.EditorTools
             PlayerSettings.SetScriptingBackend(UnityEditor.Build.NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
             PlayerSettings.runInBackground = false;
+            // straight into the game: no engine logo; a phone shows our own picture until the first frame is ready
+            PlayerSettings.SplashScreen.show = false; PlayerSettings.SplashScreen.showUnityLogo = false; PlayerSettings.SplashScreen.backgroundColor = new Color32(0x43, 0x22, 0xB8, 0xFF);
+            StartupPicture("Assets/Omnivex/Branding/splash.png");
 
             Directory.CreateDirectory("Assets/Scenes");
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
@@ -81,6 +92,19 @@ namespace OMX.EditorTools
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
             AssetDatabase.SaveAssets();
             Debug.Log("[OMX] Project setup complete.");
+        }
+
+        /// <summary>What Android shows while the game loads (made by tools/art/storeart.py; every screen cuts off a different edge of it).</summary>
+        static void StartupPicture(string path)
+        {
+            var imp = AssetImporter.GetAtPath(path) as TextureImporter; if (imp == null) { Debug.LogWarning("[OMX] No start-up picture at " + path); return; }
+            if (imp.mipmapEnabled || imp.textureCompression != TextureImporterCompression.Uncompressed || imp.npotScale != TextureImporterNPOTScale.None)
+            { imp.mipmapEnabled = false; imp.textureCompression = TextureImporterCompression.Uncompressed; imp.npotScale = TextureImporterNPOTScale.None; imp.SaveAndReimport(); }
+            using (var so = new SerializedObject(AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/ProjectSettings.asset")[0]))
+            {
+                var p = so.FindProperty("androidSplashScreen"); if (p != null) { p.objectReferenceValue = AssetDatabase.LoadAssetAtPath<Texture2D>(path); so.ApplyModifiedPropertiesWithoutUndo(); }
+            }
+            PlayerSettings.Android.splashScreenScale = AndroidSplashScreenScale.ScaleToFill;
         }
 
         [MenuItem("Omnivex/Build Web")]

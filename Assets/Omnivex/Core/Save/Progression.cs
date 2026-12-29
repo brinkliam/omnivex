@@ -13,10 +13,22 @@ namespace OMX.Core
     public static class Stages
     {
         public const int Count = 5;
-        public static readonly string[] Names = { "", "Vireth Tidepool", "Harrowgate", "Kessler Metropolis", "Planet Devourer", "The Hungering Dark" };
-        public static readonly string[] Bosses = { "", "The Hollow Matriarch", "The Bastion", "The Aegis Mech", "The Magma Titan", "The Choir" };
+        public static readonly string[] Names = { "", "The Pond", "The Town", "Mega City", "The Planet", "Outer Space" };
+        public static readonly string[] Bosses = { "", "The Jelly Queen", "The Tank Crab", "The Mega Mech", "The Magma Titan", "The Star King" };
         /// <summary>Biomass you hatch with when a run starts at this stage (Stage Select). Matches each stage's natural entry size.</summary>
         public static readonly float[] StartBiomass = { 0, 0, 320, 1300, 5200, 18000 };
+        /// <summary>What each piece of a beaten boss is worth: all of them together make you a good bit bigger than he was.</summary>
+        public static float BossPiece(int stage, int pieces) => 0.15f * BossAt[stage] / (pieces * BiteWorth[stage]);
+        /// <summary>
+        /// What a mouthful is worth in each world. The later worlds are built to the same proportions, so each bite counts for more, but for less than the full
+        /// size ratio: every world takes a little longer than the last. The pond is full of small fry, many gulps worth little each.
+        /// </summary>
+        public static readonly float[] BiteWorth = { 1, 0.55f, 0.28f, 0.75f, 1.6f, 4.5f };
+        /// <summary>
+        /// How hard everything hits, world by world. You leave every world tougher (more health, more armour), so the same bullet would stop mattering;
+        /// this keeps the later worlds a little dangerous. The pond, where everybody learns to play, stays as gentle as it is.
+        /// </summary>
+        public static readonly float[] Danger = { 1, 1, 1.15f, 1.8f, 2.4f, 3f };
         /// <summary>The biomass at which each stage's boss marches in.</summary>
         public static readonly float[] BossAt = { 0, 275, 1100, 4800, 17000, 60000 };   // pond boss after ~13 evolutions (was ~11 at 200)
         /// <summary>Essence per run grows with the stage reached, so the long Lab is fundable without grinding Stage 1.</summary>
@@ -35,7 +47,7 @@ namespace OMX.Core
     {
         public static int Essence(float biomass, int kills, int evolutions, int stageReached, int bossesKilled, bool runCleared, int startStage, int ascension)
         {
-            double basePart = Math.Sqrt(Math.Max(0, biomass)) * 3.2 + kills * 0.2 + evolutions * 3 + bossesKilled * 70 + (runCleared ? 150 : 0);
+            double basePart = Math.Sqrt(Math.Max(0, biomass)) * 3.2 + kills * 0.07 + evolutions * 3 + bossesKilled * 70 + (runCleared ? 150 : 0);
             double mul = Stages.EssenceMul[Math.Max(1, Math.Min(Stages.Count, stageReached))] * Stages.StartPenalty(startStage) * Ascension.EssenceMul(ascension);
             return (int)Math.Round(Math.Max(15, basePart * mul));   // a run always pays something
         }
@@ -67,14 +79,14 @@ namespace OMX.Core
         public static string Modifier(int a)
         {
             if (a <= 0) return "";
-            if (a == 10) return "Mutation offers show 2 choices instead of 3";
+            if (a == 10) return "Only 2 cards to pick from instead of 3";
             if (a == 20) return "The universe remembers you: everything hits 25% harder";
             switch (a % 5)
             {
                 case 1: return "Enemies hit 12% harder";
                 case 2: return "Bosses have 15% more health";
-                case 3: return "Prey is 10% scarcer";
-                case 4: return "The military escalates faster";
+                case 3: return "10% less food";
+                case 4: return "The army comes faster";
                 default: return "Evolving heals 15% less";
             }
         }
@@ -100,26 +112,26 @@ namespace OMX.Core
     {
         public static readonly List<TraitDef> All = new List<TraitDef>
         {
-            new TraitDef { Id = "head_start", Name = "Head Start", Blurb = "Hatch with 40 extra biomass", Cost = 10 },
-            new TraitDef { Id = "thick_hide", Name = "Thick Hide", Blurb = "+10% armour", Cost = 15 },
+            new TraitDef { Id = "head_start", Name = "Head Start", Blurb = "Hatch a good bit bigger", Cost = 10 },
+            new TraitDef { Id = "thick_hide", Name = "Thick Hide", Blurb = "Take 10% less damage", Cost = 15 },
             new TraitDef { Id = "magnet_maw", Name = "Magnet Maw", Blurb = "Food is pulled in from further away", Cost = 15 },
-            new TraitDef { Id = "frenzy_blood", Name = "Frenzy Blood", Blurb = "Feeding Frenzy lasts 50% longer", Cost = 15 },
-            new TraitDef { Id = "rare_seed", Name = "Rare Seed", Blurb = "Rare mutations show up far more often", Cost = 20 },
-            new TraitDef { Id = "glutton", Name = "Glutton", Blurb = "+10% biomass from everything", Cost = 20 },
-            new TraitDef { Id = "acid_blood", Name = "Acid Blood", Blurb = "Attackers that touch you take damage", Cost = 20 },
-            new TraitDef { Id = "quiet_step", Name = "Quiet Step", Blurb = "The military escalates 25% more slowly", Cost = 20 },
+            new TraitDef { Id = "frenzy_blood", Name = "Frenzy Blood", Blurb = "Frenzy lasts 50% longer", Cost = 15 },
+            new TraitDef { Id = "rare_seed", Name = "Rare Seed", Blurb = "Rare cards show up far more often", Cost = 20 },
+            new TraitDef { Id = "glutton", Name = "Glutton", Blurb = "Grow 10% faster", Cost = 20 },
+            new TraitDef { Id = "acid_blood", Name = "Acid Blood", Blurb = "Whoever touches you gets hurt", Cost = 20 },
+            new TraitDef { Id = "quiet_step", Name = "Quiet Step", Blurb = "The army comes 25% slower", Cost = 20 },
             new TraitDef { Id = "rapid_dash", Name = "Rapid Dash", Blurb = "Dash recharges faster and hits harder", Cost = 20 },
-            new TraitDef { Id = "lucky_reroll", Name = "Lucky Reroll", Blurb = "+2 free rerolls per run", Cost = 20 },
-            new TraitDef { Id = "titan_bite", Name = "Titan Bite", Blurb = "Buildings and hulls break faster", Cost = 20 },
+            new TraitDef { Id = "lucky_reroll", Name = "Lucky Reroll", Blurb = "+2 free card rolls per run", Cost = 20 },
+            new TraitDef { Id = "titan_bite", Name = "Titan Bite", Blurb = "Buildings and tanks break faster", Cost = 20 },
             new TraitDef { Id = "hoarder", Name = "Hoarder", Blurb = "Daily goals pay 50% more", Cost = 20 },
-            new TraitDef { Id = "second_wind", Name = "Second Wind", Blurb = "Once per run, survive a killing blow", Cost = 25 },
-            new TraitDef { Id = "brood_queen", Name = "Brood Queen", Blurb = "Offline brood gathers 50% more", Cost = 25 },
+            new TraitDef { Id = "second_wind", Name = "Second Wind", Blurb = "Once per run, survive a deadly hit", Cost = 25 },
+            new TraitDef { Id = "brood_queen", Name = "Brood Queen", Blurb = "Your brood gathers 50% more", Cost = 25 },
             new TraitDef { Id = "boss_bane", Name = "Boss Bane", Blurb = "+20% damage to bosses", Cost = 30 },
-            new TraitDef { Id = "regrowth", Name = "Regrowth", Blurb = "Regenerate 1.5 health per second", Cost = 30 },
-            new TraitDef { Id = "apex_start", Name = "Apex Start", Blurb = "Every run starts with one extra mutation", Cost = 30 },
+            new TraitDef { Id = "regrowth", Name = "Regrowth", Blurb = "Heal 1.5 health per second", Cost = 30 },
+            new TraitDef { Id = "apex_start", Name = "Apex Start", Blurb = "Every run starts with one extra power", Cost = 30 },
             new TraitDef { Id = "deep_pockets", Name = "Deep Pockets", Blurb = "+15% Essence from runs", Cost = 35 },
-            new TraitDef { Id = "insight", Name = "Insight", Blurb = "+1 choice in every mutation offer", Cost = 40 },
-            new TraitDef { Id = "eternal", Name = "Eternal", Blurb = "One free revive every run, no ad needed", Cost = 60 },
+            new TraitDef { Id = "insight", Name = "Insight", Blurb = "One more card to pick from, always", Cost = 40 },
+            new TraitDef { Id = "eternal", Name = "Eternal", Blurb = "One free second chance every run", Cost = 60 },
         };
 
         public static TraitDef Get(string id) { foreach (var t in All) if (t.Id == id) return t; return null; }
@@ -162,14 +174,14 @@ namespace OMX.Core
     {
         public static readonly List<MutatorDef> Mutators = new List<MutatorDef>
         {
-            new MutatorDef { Id = "glass", Name = "Glass Cannon", Blurb = "You hit twice as hard, and so does everything else" },
-            new MutatorDef { Id = "feast", Name = "Feast or Famine", Blurb = "Half the prey, but every bite is worth double" },
-            new MutatorDef { Id = "swift", Name = "Swift Hunger", Blurb = "You move 30% faster but take 30% more damage" },
-            new MutatorDef { Id = "giants", Name = "Land of Giants", Blurb = "Predators spawn bigger and meaner" },
-            new MutatorDef { Id = "armored", Name = "Ironclad", Blurb = "Start heavily armoured, but slower" },
-            new MutatorDef { Id = "regen", Name = "Vital Bloom", Blurb = "You regenerate fast, but evolving doesn't heal" },
-            new MutatorDef { Id = "blitz", Name = "Blitz", Blurb = "Bosses arrive much sooner" },
-            new MutatorDef { Id = "lucky", Name = "Lucky Genes", Blurb = "Rare mutations everywhere, but no rerolls" },
+            new MutatorDef { Id = "glass", Name = "Double Trouble", Blurb = "You hit twice as hard, and so does everything else" },
+            new MutatorDef { Id = "feast", Name = "Big Bites", Blurb = "Half the food, but every bite counts double" },
+            new MutatorDef { Id = "swift", Name = "Speed Run", Blurb = "You move 30% faster but take 30% more damage" },
+            new MutatorDef { Id = "giants", Name = "Land of Giants", Blurb = "Hunters are bigger and meaner" },
+            new MutatorDef { Id = "armored", Name = "Iron Belly", Blurb = "You are armoured, but slower" },
+            new MutatorDef { Id = "regen", Name = "Fast Healer", Blurb = "You heal fast, but evolving doesn't heal" },
+            new MutatorDef { Id = "blitz", Name = "Blitz", Blurb = "Bosses come much sooner" },
+            new MutatorDef { Id = "lucky", Name = "Lucky Genes", Blurb = "Rare cards everywhere, but no card rolls" },
         };
 
         public static int DayKey(DateTime utc) => utc.Year * 10000 + utc.Month * 100 + utc.Day;
@@ -256,7 +268,8 @@ namespace OMX.Core
         }
     }
 
-    public sealed class GoalDef { public string Stat, Text; public int Target, Reward; }
+    /// <summary>World: how far somebody must have come before this is a fair thing to ask (1 = from the first day).</summary>
+    public sealed class GoalDef { public string Stat, Text; public int Target, Reward, World = 1; }
     [Serializable] public class GoalState { public string stat; public int target, progress, reward; public bool claimed; public string text; }
 
     /// <summary>Three small goals per UTC day. Progress comes from the same stat events achievements use.</summary>
@@ -264,18 +277,27 @@ namespace OMX.Core
     {
         public static readonly List<GoalDef> Pool = new List<GoalDef>
         {
-            new GoalDef { Stat = "eat", Target = 150, Reward = 60, Text = "Devour 150 creatures" },
-            new GoalDef { Stat = "eat", Target = 400, Reward = 120, Text = "Devour 400 creatures" },
-            new GoalDef { Stat = "cars", Target = 40, Reward = 80, Text = "Eat 40 cars" },
-            new GoalDef { Stat = "buildings", Target = 25, Reward = 80, Text = "Topple 25 buildings" },
+            new GoalDef { Stat = "eat", Target = 400, Reward = 60, Text = "Eat 400 creatures" },
+            new GoalDef { Stat = "eat", Target = 1000, Reward = 120, Text = "Eat 1,000 creatures" },
+            new GoalDef { Stat = "eat", Target = 2000, Reward = 200, Text = "Eat 2,000 creatures", World = 3 },
+            new GoalDef { Stat = "hunt", Target = 5, Reward = 70, Text = "Finish 5 hunts" },
+            new GoalDef { Stat = "hunt", Target = 12, Reward = 140, Text = "Finish 12 hunts", World = 2 },
+            new GoalDef { Stat = "chain_run", Target = 40, Reward = 60, Text = "Reach a chain of 40" },
+            new GoalDef { Stat = "chain_run", Target = 120, Reward = 130, Text = "Reach a chain of 120", World = 2 },
             new GoalDef { Stat = "evolve", Target = 12, Reward = 70, Text = "Evolve 12 times" },
-            new GoalDef { Stat = "boss", Target = 1, Reward = 100, Text = "Defeat any boss" },
-            new GoalDef { Stat = "boss", Target = 2, Reward = 180, Text = "Defeat 2 bosses" },
-            new GoalDef { Stat = "stage_clear", Target = 2, Reward = 110, Text = "Clear 2 stages" },
+            new GoalDef { Stat = "evolve", Target = 30, Reward = 140, Text = "Evolve 30 times", World = 2 },
             new GoalDef { Stat = "runs", Target = 3, Reward = 60, Text = "Play 3 runs" },
-            new GoalDef { Stat = "military", Target = 30, Reward = 90, Text = "Devour 30 military units" },
-            new GoalDef { Stat = "daily_seed", Target = 1, Reward = 80, Text = "Clear today's Daily Seed" },
-            new GoalDef { Stat = "biomass_run", Target = 2000, Reward = 100, Text = "Reach 2,000 biomass in one run" },
+            new GoalDef { Stat = "boss", Target = 1, Reward = 100, Text = "Beat any boss" },
+            new GoalDef { Stat = "boss", Target = 2, Reward = 180, Text = "Beat 2 bosses", World = 2 },
+            new GoalDef { Stat = "boss", Target = 4, Reward = 300, Text = "Beat 4 bosses", World = 4 },
+            new GoalDef { Stat = "stage_clear", Target = 2, Reward = 110, Text = "Finish 2 worlds", World = 2 },
+            new GoalDef { Stat = "cars", Target = 40, Reward = 80, Text = "Eat 40 cars", World = 2 },
+            new GoalDef { Stat = "buildings", Target = 25, Reward = 80, Text = "Flatten 25 buildings", World = 2 },
+            new GoalDef { Stat = "military", Target = 30, Reward = 90, Text = "Eat 30 army units", World = 2 },
+            new GoalDef { Stat = "daily_seed", Target = 1, Reward = 80, Text = "Finish the daily run" },
+            new GoalDef { Stat = "biomass_run", Target = 5000, Reward = 60, Text = "Grow to 5,000 in one run" },
+            new GoalDef { Stat = "biomass_run", Target = 25000, Reward = 100, Text = "Grow to 25,000 in one run", World = 2 },
+            new GoalDef { Stat = "biomass_run", Target = 120000, Reward = 170, Text = "Grow to 120,000 in one run", World = 3 },
         };
 
         public static void EnsureToday(SaveData s, DateTime utc)
@@ -289,18 +311,26 @@ namespace OMX.Core
             while (s.goals.Count < 3)
             {
                 var g = Pool[rng.Range(0, Pool.Count)];
-                if (!used.Add(g.Stat)) continue;
+                if (!Fair(s, g) || !used.Add(g.Stat)) continue;
                 s.goals.Add(new GoalState { stat = g.Stat, target = g.Target, reward = g.Reward, text = g.Text });
             }
         }
 
-        /// <summary>Feed a stat event to today's goals (biomass_run uses max, everything else adds).</summary>
+        /// <summary>Nobody is asked for cars before they have seen a street, and nobody who has been to the stars for the first few bites.</summary>
+        public static bool Fair(SaveData s, GoalDef g)
+        {
+            int far = Math.Max(1, s.bestStage); if (g.World > far) return false;
+            foreach (var o in Pool) if (o.Stat == g.Stat && o.World > g.World && o.World <= far) return false;   // there is a bigger one of the same kind for you
+            return true;
+        }
+
+        /// <summary>Feed a stat event to today's goals (what ends in _run counts the best single run, everything else adds up).</summary>
         public static void Track(SaveData s, string stat, int amount)
         {
             foreach (var g in s.goals)
             {
                 if (g.stat != stat || g.claimed) continue;
-                g.progress = stat == "biomass_run" ? Math.Max(g.progress, amount) : Math.Min(g.target, g.progress + amount);
+                g.progress = stat.EndsWith("_run") ? Math.Max(g.progress, amount) : Math.Min(g.target, g.progress + amount);
             }
         }
 
@@ -324,7 +354,7 @@ namespace OMX.Core
             for (int tries = 0; tries < 50; tries++)
             {
                 var g = Pool[rng.Range(0, Pool.Count)];
-                if (have.Contains(g.Stat)) continue;
+                if (have.Contains(g.Stat) || !Fair(s, g)) continue;
                 s.goals[index] = new GoalState { stat = g.Stat, target = g.Target, reward = g.Reward, text = g.Text };
                 s.goalRerolls++;
                 return true;
@@ -350,26 +380,26 @@ namespace OMX.Core
                 for (int i = 0; i < targets.Length; i++)
                     l.Add(new AchievementDef { Id = idBase + (i + 1), Name = names[i], Text = $"{noun} {targets[i]:N0}", Stat = stat, Target = targets[i], Reward = rewards[i], Skin = i == targets.Length - 1 ? skinAtLast : null });
             }
-            Tier("eat", "Devour", "eat", new long[] { 100, 1000, 10000, 50000, 250000 }, new[] { 25, 75, 200, 500, 1200 }, new[] { "First Bites", "Ravenous", "Insatiable", "World Hunger", "The Endless Maw" }, "maw");
+            Tier("eat", "Eat", "eat", new long[] { 200, 2500, 25000, 125000, 500000 }, new[] { 25, 75, 200, 500, 1200 }, new[] { "First Bites", "Ravenous", "Insatiable", "World Hunger", "The Endless Maw" }, "maw");
             Tier("cars", "Eat cars:", "cars", new long[] { 50, 500, 5000 }, new[] { 40, 150, 500 }, new[] { "Fender Bender", "Traffic Jam", "Scrapyard Heart" });
-            Tier("buildings", "Topple buildings:", "bld", new long[] { 25, 250, 2500, 10000 }, new[] { 40, 150, 500, 1200 }, new[] { "Demolition Debut", "Urban Renewal", "Skyline Eraser", "City Breaker" }, "rubble");
-            Tier("military", "Devour military units:", "mil", new long[] { 50, 500, 5000 }, new[] { 50, 200, 600 }, new[] { "Draft Dodger", "War Machine Muncher", "Defense Budget" });
-            Tier("evolve", "Evolve", "evo", new long[] { 25, 250, 2500 }, new[] { 30, 150, 600 }, new[] { "Adaptive", "Shapeshifter", "Endless Becoming" });
-            Tier("runs", "Play runs:", "runs", new long[] { 10, 50, 200, 1000 }, new[] { 30, 100, 300, 1000 }, new[] { "Hatchling", "Regular Spawn", "Lifecycle", "Eternal Return" });
-            Tier("boss", "Defeat bosses:", "boss", new long[] { 1, 10, 50, 200 }, new[] { 50, 200, 600, 1500 }, new[] { "Giant Slayer", "Boss Hunter", "Apex Predator", "Godkiller" }, "crown");
-            Tier("daily_streak", "Daily Seed streak:", "streak", new long[] { 3, 7, 14, 30 }, new[] { 60, 150, 400, 1000 }, new[] { "Habit", "Devoted", "Fortnight Feast", "Monthly Ritual" }, "dawn");
-            Tier("ascension", "Reach Ascension", "asc", new long[] { 1, 5, 10, 15, 20 }, new[] { 200, 500, 1000, 2000, 5000 }, new[] { "Reborn", "Ascendant", "Transcendent", "Eldritch", "The Universe Remembers" }, "eldritch");
-            Tier("codex", "Codex entries:", "codex", new long[] { 10, 30, 60 }, new[] { 50, 200, 600 }, new[] { "Field Notes", "Naturalist", "Omniscient" });
+            Tier("buildings", "Flatten buildings:", "bld", new long[] { 25, 250, 2500, 10000 }, new[] { 40, 150, 500, 1200 }, new[] { "Demolition Debut", "Urban Renewal", "Skyline Eraser", "City Breaker" }, "rubble");
+            Tier("military", "Eat army units:", "mil", new long[] { 50, 500, 5000 }, new[] { 50, 200, 600 }, new[] { "Tin Can Opener", "War Machine Muncher", "Defense Budget" });
+            Tier("evolve", "Evolve", "evo", new long[] { 25, 250, 2500 }, new[] { 30, 150, 600 }, new[] { "Adaptive", "Shapeshifter", "Never the Same" });
+            Tier("runs", "Play runs:", "runs", new long[] { 10, 50, 200, 1000 }, new[] { 30, 100, 300, 1000 }, new[] { "Hatchling", "Regular Spawn", "Lifecycle", "Never Full" });
+            Tier("boss", "Beat bosses:", "boss", new long[] { 1, 10, 50, 200 }, new[] { 50, 200, 600, 1500 }, new[] { "Giant Slayer", "Boss Hunter", "Apex Predator", "Boss Eater" }, "crown");
+            Tier("daily_streak", "Daily runs in a row:", "streak", new long[] { 3, 7, 14, 30 }, new[] { 60, 150, 400, 1000 }, new[] { "Habit", "Devoted", "Fortnight Feast", "Whole Month" }, "dawn");
+            Tier("ascension", "Reach Ascension", "asc", new long[] { 1, 5, 10, 15, 20 }, new[] { 200, 500, 1000, 2000, 5000 }, new[] { "Reborn", "Ascendant", "Transcendent", "Out of This World", "The Universe Remembers" }, "eldritch");
+            Tier("codex", "Discoveries:", "codex", new long[] { 10, 30, 60 }, new[] { 50, 200, 600 }, new[] { "Field Notes", "Naturalist", "Omniscient" });
             // stage clears
             for (int st = 1; st <= Stages.Count; st++)
-                l.Add(new AchievementDef { Id = "clear" + st, Name = "Consumed: " + Stages.Names[st], Text = "Clear " + Stages.Names[st], Stat = "clear_s" + st, Target = 1, Reward = 50 * st * st, Skin = st == 3 ? "neon" : st == 4 ? "tectonic" : st == 5 ? "starborn" : null });
+                l.Add(new AchievementDef { Id = "clear" + st, Name = Stages.Names[st] + ": eaten", Text = "Eat all of " + Stages.Names[st], Stat = "clear_s" + st, Target = 1, Reward = 50 * st * st, Skin = st == 3 ? "neon" : st == 4 ? "tectonic" : st == 5 ? "starborn" : null });
             // feats
-            l.Add(new AchievementDef { Id = "nodash", Name = "Slow and Steady", Text = "Clear a stage without dashing", Stat = "nodash_clear", Target = 1, Reward = 150 });
-            l.Add(new AchievementDef { Id = "unnoticed", Name = "Ghost in the Gutter", Text = "Clear Harrowgate without reaching 3 stars", Stat = "stealth_clear", Target = 1, Reward = 200, Skin = "ghost" });
-            l.Add(new AchievementDef { Id = "flawless", Name = "Untouchable", Text = "Defeat a boss without taking damage", Stat = "flawless_boss", Target = 1, Reward = 250 });
-            l.Add(new AchievementDef { Id = "speed", Name = "Speed Swallower", Text = "Reach the Stage 1 boss in under 3 minutes", Stat = "fast_boss1", Target = 1, Reward = 150 });
-            l.Add(new AchievementDef { Id = "allmut", Name = "Complete Genome", Text = "Grow every mutation at least once", Stat = "mutations_seen", Target = 15, Reward = 400 });
-            l.Add(new AchievementDef { Id = "lab", Name = "Mad Scientist", Text = "Buy 50 Genome Lab ranks", Stat = "lab_ranks", Target = 50, Reward = 500, Skin = "lab" });
+            l.Add(new AchievementDef { Id = "nodash", Name = "Slow and Steady", Text = "Finish a world without dashing", Stat = "nodash_clear", Target = 1, Reward = 150 });
+            l.Add(new AchievementDef { Id = "unnoticed", Name = "Sneaky Snacker", Text = "Eat The Town with less than 3 stars", Stat = "stealth_clear", Target = 1, Reward = 200, Skin = "ghost" });
+            l.Add(new AchievementDef { Id = "flawless", Name = "Untouchable", Text = "Beat a boss without getting hurt", Stat = "flawless_boss", Target = 1, Reward = 250 });
+            l.Add(new AchievementDef { Id = "speed", Name = "Speed Swallower", Text = "Meet the pond boss in under 3 minutes", Stat = "fast_boss1", Target = 1, Reward = 150 });
+            l.Add(new AchievementDef { Id = "allmut", Name = "Full Set", Text = "Grow every power at least once", Stat = "mutations_seen", Target = 15, Reward = 400 });
+            l.Add(new AchievementDef { Id = "lab", Name = "Mad Scientist", Text = "Buy 50 lab upgrades", Stat = "lab_ranks", Target = 50, Reward = 500, Skin = "lab" });
             l.Add(new AchievementDef { Id = "traits", Name = "Primordial", Text = "Own 12 Primordial Traits", Stat = "traits", Target = 12, Reward = 1000 });
             return l;
         }

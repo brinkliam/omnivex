@@ -2,45 +2,44 @@ using System;
 
 namespace OMX.Core
 {
-    /// <summary>What the player (and the platform) allowed. Persisted in SettingsData.</summary>
+    /// <summary>What the player, their age and the platform allow. The default allows nothing.</summary>
     public sealed class ConsentDecision
     {
+        public Audience Audience = Audience.For(AgeBand.Unknown);
         public bool Analytics;
         public bool PersonalizedAds;     // false = non-personalized (contextual) ads only
-        public bool ChildDirected;       // COPPA / under-age: forces non-personalized and no analytics
+        public bool CanRequestAds;       // consent is settled; a consent error leaves this false, and then there are no ads
         public bool AttAuthorized;       // iOS App Tracking Transparency result (always false off iOS)
+        public bool AdsAllowed => CanRequestAds && Audience.Ads;
     }
 
+    /// <summary>Answer of Google's consent form (UMP).</summary>
+    public struct UmpResult { public bool CanRequestAds, MayPersonalize; }
+
     /// <summary>
-    /// Platform consent hooks. Real builds plug Google UMP (GDPR/US states), Apple ATT and an age gate in here.
-    /// The stub returns "no platform requirement" so the in-game choice decides.
+    /// Platform consent hooks. The store version plugs Google UMP (GDPR, US states) and Apple ATT in here; both are only ever
+    /// asked for players old enough to agree. The stub says "nothing required here", so the in-game choice decides.
     /// </summary>
     public interface IConsentPlatform
     {
         string Name { get; }
-        /// <summary>Google UMP form. Calls back with whether personalized ads are allowed (null = UMP not required here).</summary>
-        void RequestUmp(Action<bool?> done);
+        void RequestUmp(Action<UmpResult> done);
         /// <summary>Apple ATT prompt. Calls back with whether tracking was authorized (false when not iOS).</summary>
         void RequestAtt(Action<bool> done);
-        /// <summary>True when the audience is a child (COPPA / age gate / Play Families).</summary>
-        bool IsChildDirected { get; }
     }
 
     public sealed class StubConsentPlatform : IConsentPlatform
     {
         public string Name => "Stub (no UMP/ATT SDK yet)";
-        public bool ChildDirected;
-        public bool? UmpAnswer;          // tests can simulate a UMP region that forbids personalization
-        public bool AttAnswer;
-        public void RequestUmp(Action<bool?> done) => done(UmpAnswer);
+        public UmpResult Ump = new UmpResult { CanRequestAds = true, MayPersonalize = true };   // tests can simulate a refusal or an error
+        public bool AttAnswer; public int Asked { get; private set; }
+        public void RequestUmp(Action<UmpResult> done) { Asked++; done(Ump); }
         public void RequestAtt(Action<bool> done) => done(AttAnswer);
-        public bool IsChildDirected => ChildDirected;
     }
 
     /// <summary>
-    /// Nothing that could track the player starts until consent is resolved: the ad SDK stays uninitialised
-    /// (no ads at all) and analytics stay off. Resolve() combines the player's in-game choice with UMP, ATT and
-    /// COPPA, always choosing the more private option, and only then fires OnResolved.
+    /// The order that never changes: age, then consent, then the ad network is told both, and only then the first request. Until this
+    /// gate resolves, the ad SDK stays off and nothing is recorded. It always takes the most private of all answers.
     /// </summary>
     public sealed class ConsentGate
     {
@@ -52,24 +51,17 @@ namespace OMX.Core
 
         public ConsentGate(IConsentPlatform platform) { _platform = platform; }
 
-        public void Resolve(bool analyticsChoice, bool personalizedChoice)
+        public void Resolve(Audience who, bool analyticsChoice, bool personalizedChoice)
         {
-            _platform.RequestUmp(ump =>
+            if (who.Band == AgeBand.Unknown) return;                                                      // age first, always
+            if (!who.AsksConsent) { Finish(new ConsentDecision { Audience = who, CanRequestAds = true }); return; }   // too young to agree to anything: the private option
+            _platform.RequestUmp(ump => _platform.RequestAtt(att => Finish(new ConsentDecision
             {
-                _platform.RequestAtt(att =>
-                {
-                    bool child = _platform.IsChildDirected;
-                    Decision = new ConsentDecision
-                    {
-                        ChildDirected = child,
-                        Analytics = analyticsChoice && !child,
-                        AttAuthorized = att,
-                        PersonalizedAds = personalizedChoice && !child && (ump ?? true),
-                    };
-                    Resolved = true;
-                    OnResolved?.Invoke(Decision);
-                });
-            });
+                Audience = who, Analytics = analyticsChoice, AttAuthorized = att, CanRequestAds = ump.CanRequestAds,
+                PersonalizedAds = personalizedChoice && who.MayPersonalize && ump.MayPersonalize,
+            })));
         }
+
+        void Finish(ConsentDecision d) { Decision = d; Resolved = true; OnResolved?.Invoke(d); }
     }
 }

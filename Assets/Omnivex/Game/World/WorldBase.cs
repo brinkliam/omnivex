@@ -20,6 +20,16 @@ namespace OMX.Game
         public abstract void Build(int seed);
         public abstract float HeightAt(float x, float z);
         public abstract Zone ZoneAt(Vector3 p);
+        /// <summary>Open water (the planet's oceans and lakes): whales swim here, herds don't.</summary>
+        public virtual bool IsWater(float x, float z) => false;
+        /// <summary>A place that burns now and then (a hot vent): nothing nice is laid out there.</summary>
+        public virtual bool IsHot(Vector3 p) => false;
+        /// <summary>Moves a spawn to where this kind belongs: cars onto a lane, whales into the sea.</summary>
+        public virtual Vector3 SpotFor(CritterKind k, Vector3 p) => p;
+        /// <summary>Lets the world correct a walk: cars follow streets, people prefer pavements, herds stop at the shore.</summary>
+        /// <param name="wish">where the critter wants to go (unit length)</param>
+        /// <param name="away">straight away from the player (unit length)</param>
+        public virtual Vector3 Steer(Critter c, Vector3 wish, Vector3 away) => wish;
 
         /// <summary>Destroy generated content so the world can be rebuilt with a new seed.</summary>
         public virtual void Clear()

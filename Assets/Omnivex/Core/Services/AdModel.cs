@@ -12,12 +12,15 @@ namespace OMX.Core
     {
         public const string DoubleEssence = "rw_double_essence";      // results screen: double the run's essence
         public const string MutationReroll = "rw_mutation_reroll";    // evolution screen: one extra reroll
-        public const string SecondChance = "rw_second_chance";        // death: revive at 50% health, once per run
+        public const string SecondChance = "rw_second_chance";        // death: carry on where you fell (the first time is free, then up to two videos a run)
         public const string FeedingFrenzy = "rw_feeding_frenzy";      // 90 s of +50% biomass
         public const string DailyBoost = "rw_daily_boost";            // double the daily gift
         public const string CosmeticProgress = "rw_cosmetic_progress"; // +1 toward a skin
-        public const string AfterRun = "int_after_run";               // natural break: back to the lair after results
-        public const string StageComplete = "int_stage_complete";     // natural break: after a stage summary
+        public const string TakeTwo = "rw_take_two";                  // evolution screen: pick two cards, once per run
+        public const string BonusEgg = "rw_bonus_egg";                // egg screen: one extra egg a day
+        public const string WorldPrize = "rw_world_prize";            // world eaten: one more egg on top of the prize
+        public const string AfterRun = "int_after_run";               // natural break: the run is over, its results are not up yet
+        public const string StageComplete = "int_stage_complete";     // the same break after a finished world
     }
 
     [Serializable]
@@ -38,9 +41,9 @@ namespace OMX.Core
     {
         public bool adsEnabled = true;
         public bool testMode = true;          // stays true until the account owner supplies production ids
-        public double interstitialGlobalCooldownSeconds = 300;
-        public double interstitialMinSessionSeconds = 240;   // never in the first four minutes
-        public int interstitialMaxPerSession = 3;
+        public double interstitialGlobalCooldownSeconds = 90;
+        public double interstitialMinSessionSeconds = 60;    // never right after the start; new players get none at all (FirstAds)
+        public int interstitialMaxPerSession = 0;            // 0 = as many as there are breaks
         public List<PlacementConfig> placements = new List<PlacementConfig>();
 
         public PlacementConfig Get(string id)
@@ -49,7 +52,10 @@ namespace OMX.Core
             return null;
         }
 
-        /// <summary>Conservative launch defaults; remote config can override any field.</summary>
+        /// <summary>
+        /// Launch defaults; remote config can override any field. New players first get to love the game (see FirstAds), after that every
+        /// natural break may hold an ad, as in other popular games.
+        /// </summary>
         public static AdConfig Default()
         {
             var c = new AdConfig();
@@ -61,8 +67,11 @@ namespace OMX.Core
             R(Placements.FeedingFrenzy, Rewards.Frenzy, 300, 2, 6);
             R(Placements.DailyBoost, Rewards.DailyDouble, 0, 1, 1);
             R(Placements.CosmeticProgress, Rewards.SkinShard, 120, 3, 6);
-            c.placements.Add(new PlacementConfig { id = Placements.AfterRun, format = AdFormat.Interstitial, cooldownSeconds = 300, maxPerSession = 2, estimatedEcpmUsd = 6 });
-            c.placements.Add(new PlacementConfig { id = Placements.StageComplete, format = AdFormat.Interstitial, cooldownSeconds = 420, maxPerSession = 1, estimatedEcpmUsd = 6 });
+            R(Placements.TakeTwo, Rewards.TakeTwo, 60, 3, 10);
+            R(Placements.BonusEgg, Rewards.BonusEgg, 0, 1, 1);
+            R(Placements.WorldPrize, Rewards.WorldEgg, 60, 4, 12);
+            c.placements.Add(new PlacementConfig { id = Placements.AfterRun, format = AdFormat.Interstitial, cooldownSeconds = 90, estimatedEcpmUsd = 6 });
+            c.placements.Add(new PlacementConfig { id = Placements.StageComplete, format = AdFormat.Interstitial, cooldownSeconds = 90, estimatedEcpmUsd = 6 });
             return c;
         }
     }
@@ -75,15 +84,21 @@ namespace OMX.Core
         public const string Frenzy = "frenzy";
         public const string DailyDouble = "daily_double";
         public const string SkinShard = "skin_shard";
+        public const string TakeTwo = "take_two";
+        public const string BonusEgg = "bonus_egg";
+        public const string WorldEgg = "world_egg";
 
         public static string Describe(string id) => id switch
         {
             DoubleEssence => "Double this run's Essence",
-            Reroll => "One extra mutation reroll",
-            Revive => "Reform at half health",
-            Frenzy => "Feeding Frenzy: +50% biomass for 90 s",
+            Reroll => "A fresh set of cards",
+            Revive => "Keep going at half health",
+            Frenzy => "Frenzy: +50% growth for 90 seconds",
             DailyDouble => "Double today's gift",
             SkinShard => "+1 skin shard",
+            TakeTwo => "Pick two cards instead of one",
+            BonusEgg => "One extra egg today",
+            WorldEgg => "One more egg for this world",
             _ => id
         };
     }
@@ -108,8 +123,8 @@ namespace OMX.Core
     {
         string Name { get; }
         bool IsTestMode { get; }
-        /// <summary>Applied before Initialize: personalized vs non-personalized ads, and child-directed treatment (COPPA).</summary>
-        void SetConsent(bool personalized, bool childDirected);
+        /// <summary>Applied before Initialize and before the first request: age treatment, highest rating, personalized or not.</summary>
+        void SetPrivacy(ConsentDecision d);
         void Initialize(Action<bool> done);
         bool IsReady(string placementId, AdFormat format);
         void Load(string placementId, AdFormat format);
